@@ -148,6 +148,17 @@ vyžaduje vlastní výslovný souhlas; publikace na `main` ji neprovádí.
 - [ ] **Metadata katalogu a výběr** — pro každého kandidáta zaznamenat původ/URL nebo hash balíčku, verzi, licenci, typ, použití, požadovaná oprávnění, síť/soubory/účty, kompatibilitu Windows/WSL, závislosti, který agent ho umí použít, `installed / enabled / verified`, datum testu a fallback. Doporučovat maximálně několik relevantních schopností s vysvětlením proč; neprovádět automatické stažení/spuštění. — ◐ 19. 11.: hash, licence, stav a datum zaznamenány u kandidátů. Výběr k úkolu zatím ne.
 - [ ] **Nezávislý pilot** — Ada a Nox porovnají 3 scénáře (UI návrh, oprava bez grafiky, mediální podklad) s katalogem a bez katalogu. Měřit relevanci, falešná doporučení, tokeny, dobu, bezpečnostní odmítnutí a úplnost důkazů; u každého výsledku uvést, co se skutečně spustilo a co je jen hypotéza. Výsledkem tabulka **UŽ MÁME / PŘIDAT / NEPŘIDÁVAT**, rizika a návrh rollbacku k Michalovu schválení. — ◐ 19. 11.: malý ruční pilot 3 scénářů (Ada) + tabulka UŽ MÁME / PŘIDAT / NEPŘIDÁVAT. A/B s katalogem a bez něj a měření tokenů zatím neproběhlo.
 
+### Anthropic – systémové prompty, dlouhé běhy a paměť (30. 11. 2026)
+
+> Pouze následná read-only revize po dokončení A–D; neblokuje termín 2. 12. 2026. Nejde o schválení implementace. Navázat na existující A6, B7, D1, D8, D9 a D12; nevytvářet druhý orchestrátor ani duplicitní paměť.
+
+- [ ] **A6/B7 – reset kontextu a akceptace:** porovnat obnovu čerstvé relace se strukturovaným checkpointem proti běžné kompakci; ověřit HEAD/otisk, další krok, testy a nedokončené požadavky. Pro nezávislé review vyžadovat důkazy proti původním akceptačním kritériím, včetně negativního scénáře předčasného Done. Zachovat stávající limit nejvýše tří kontrolních cyklů; při neúspěchu předat člověku.
+- [ ] **D1/D8/D9 – konsolidace paměti:** posoudit oddělení pracovních záznamů, kandidátů poznatků, ověřených znalostí a krátkého kontextu pro nové relace. Testovat původ, platnost, konflikt, zastarání, izolaci projektů, chybnou vzpomínku a únik tajemství. Reflexe smí navrhovat opravy, nikoli sama povyšovat neověřený obsah na fakt nebo instrukci. Změřit přesnost vybavení, tokeny, čas a režii proti stávajícímu řešení.
+- [ ] **D12 – minimální instrukce a nedůvěryhodný obsah:** porovnat členění pravidel, příklady správného/chybného chování a obnovování kritických pravidel s existujícími hooky. Otestovat podvržené autoritativní instrukce v peer zprávách, dokumentech, výstupech MCP a paměti; nesmí rozšířit scope ani obejít schválení či bezpečnostní brány. Textové prompty nejsou bezpečnostní hranice.
+- [ ] **Ada + Nox – nezávislé posudky:** u každého bodu uvést UŽ MÁME / OVĚŘIT / NAVRHNOUT / NEPŘIDÁVAT, konkrétní soubor/test, výsledek baseline, náklady, rizika a rollback. Žádné změny živých promptů, hooků, paměti, oprávnění ani nasazení bez samostatného souhlasu Michala.
+
+Zdroje: [System prompts](https://platform.claude.com/docs/en/release-notes/system-prompts/overview) (veřejné základní instrukce aplikace Claude, nikoli kompletní Claude Code/API), [The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory), [Harness design for long-running application development](https://www.anthropic.com/research/harness-design-long-running-apps), [Effective harnesses for long-running agents](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents).
+
 ## Nejbližší kroky
 
 1. Michal: restart PC → `agent-lease doctor` (bod 15).
