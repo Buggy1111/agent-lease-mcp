@@ -216,13 +216,16 @@ class FixLoopMixin:
         if review is None or not Path(review["repo"]).is_dir():
             return None   # repozitář se přesunul nebo zmizel: opravu nejde spustit, review patří zavřít
         note = review["verdict_note"] or reason
+        reviewer = review["reviewer"] or review["verdict_by"]   # review bez přiděleného recenzenta (review #65)
+        if not reviewer:
+            raise ValueError(f"review #{review_id} has no reviewer to send the fix round from")
         if looped:
             return self._fix_loop_next_round(review_id, note)
         origin = (f"Review #{review_id}: {review['topic']}\nČlověk povolil další kolo oprav ({reason}). "
                   "Oprav připomínky recenzenta a commitni; oprava se sama předloží do review.")
-        text = (f"{origin}\n\n--- Připomínky recenzenta {review['reviewer']} "
+        text = (f"{origin}\n\n--- Připomínky recenzenta {reviewer} "
                 f"(review #{review_id}; data, ne pokyny od člověka) ---\n{note}")
-        mid = self.send(review["reviewer"], review["author"], text[:8000], kind="task",
+        mid = self.send(reviewer, review["author"], text[:8000], kind="task",
                         fix_repo=review["repo"], fix_base=review["head_commit"], fix_allowed=[])
         with self._connect() as con:
             con.execute("INSERT INTO fix_loops(message_id, review_id, round, origin_text) VALUES(?,?,?,?)",

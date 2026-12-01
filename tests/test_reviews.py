@@ -316,3 +316,15 @@ def test_granted_cycle_for_a_moved_repository_says_so(store, tmp_path):
     repo.rmdir()
     assert store.review_grant_cycle("michal", rid, "znovu")["fix_task"] is None
     assert any("neexistuje" in m["text"] for m in store.inbox(limit=50) if m["recipient"] == AUTHOR)
+
+
+def test_failed_fix_round_reverts_the_grant(store, tmp_path):
+    """Review #65: když úkol opravy nejde založit, grant se neuloží napůl (jde zopakovat)."""
+    rid = store.review_open(AUTHOR, str(tmp_path), "TEST ONLY", reviewer="", head_commit=A, secret_findings=[])["id"]
+    with store._connect() as con:
+        con.execute("UPDATE reviews SET state='escalated', fix_cycles=3 WHERE id=?", (rid,))
+    with pytest.raises(ValueError, match="eskalované"):
+        store.review_grant_cycle("michal", rid, "znovu")
+    after = store.review_get(rid)
+    assert after["state"] == "escalated" and after["max_fix_cycles"] == 3
+    assert after["events"][-1]["event"] == "grant-revert"
