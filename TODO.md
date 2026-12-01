@@ -285,3 +285,12 @@ Zbývá na Michalovi, než z toho bude reálná ochrana:
    pak `JEV_GUARD_MODE=enforce`.
 4. Codex-side zapojení zatím schválně chybí — jméno jeho shell nástroje
    v hook payloadu není ověřené, hádat by bylo horší než nezapojit.
+
+### CLI-Anything – kandidát pro katalog fáze D (1. 12. 2026)
+
+> STUDY / INSPIROVAT SE, priorita P1 pro následný pilot. Neodkládat dokončení A–D ani termín MVP. Bez samostatného souhlasu nic neinstalovat ani nenasazovat. [Technická rešerše a akceptační plán](docs/research/2026-12-01-cli-anything.md).
+
+- [ ] Ada: ověřit konkrétní upstream commit, implementaci Blender/Godot/LibreOffice, CLI-Hub, integrace klientů, licence, závislosti a bezpečnostní hranice.
+- [ ] Nox: nezávislá revize a srovnání s existujícím katalogem D, B7, lease/hooky a nativními CLI; nevytvářet duplicitní katalog ani orchestrátor.
+- [ ] Navrhnout omezený pilot s umělými daty, explicitními oprávněními, izolací a validací skutečných artefaktů; ověřit Windows/WSL, souběh, pády a odmítnutí nepovolených zápisů.
+- [ ] Po výslovném schválení pilotu porovnat čas, tokeny, spolehlivost a kvalitu proti nativním nástrojům; předložit rozhodnutí POUŽÍT / INSPIROVAT SE / VYNECHAT a rollback. Žádné automatické install/update přes CLI-Hub.
