@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync(path.join(__dirname, '../../src/agent_lease_mcp/web/app.js'), 'utf8');
+const jsDir = path.join(__dirname, '../../src/agent_lease_mcp/web/js');   // web/js/*.js v pořadí jmen = složený skript stránky
+const source = fs.readdirSync(jsDir).filter(f => f.endsWith('.js')).sort().map(f => fs.readFileSync(path.join(jsDir, f), 'utf8')).join('');
 const element = () => ({children: [], appendChild(child) { this.children.push(child); },
   get childElementCount() { return this.children.length; }});
 const posts = [], controls = [];

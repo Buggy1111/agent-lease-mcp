@@ -30,364 +30,65 @@ import webbrowser
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import BoundedSemaphore, Lock, Thread
+from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 
-from .config import HUMAN_AGENT, HUMAN_NAME_FILE, Settings, human_name
+from .config import Settings
 from .models import MessageKind
 from .passkey import PasskeyError, Passkeys
 from .store import Store
 
+# Vyděleno kvůli limitu 800 řádků (Michal 1. 12.); jména zůstávají dostupná i jako webui.* (cli, testy).
+from .web_data import (  # noqa: F401
+    _PROJECT_CACHE,
+    HISTORY_NOISE,
+    about_report,
+    db_version,
+    memory_report,
+    memory_version,
+    open_jobs,
+    project_of,
+    usage_report,
+)
+from .web_events import (  # noqa: F401
+    LIVE_POLL_SECONDS,
+    ROOM_SECONDS,
+    SSE_HEARTBEAT_SECONDS,
+    handle_events,
+)
+from .web_launch import (  # noqa: F401
+    PROC_TCP_TABLES,
+    WSL_FORWARDERS,
+    listener_owned_by_me,
+    windows_port_forwards_to_wsl,
+)
+from .web_session import (  # noqa: F401
+    LOGIN_CODE_FILE,
+    SESSION_COOKIE,
+    SESSION_MAX_AGE_SECONDS,
+    consume_login_code,
+    ensure_human_name,
+    issue_login_code,
+    load_or_create_token,
+    session_cookie_name,
+)
+from .web_support import (  # noqa: F401
+    REQUEST_READ_DEADLINE,
+    _ConnectionCap,
+    _DeadlineReader,
+    _Reaper,
+    _sse,
+    _sse_heartbeat,
+)
+
 # Statické soubory UI (portréty Ady a Noxe, ikona). Pevný seznam: žádné cesty z požadavku.
 _ASSET_DIR = Path(__file__).with_name("assets")
-# Šum v historii: stav poskytovatele se zapisuje každou minutu (desítky tisíc řádků).
-HISTORY_NOISE = ("provider-state",)
-_PROJECT_CACHE: dict[str, str] = {}
-
-
-def project_of(repo: str) -> str:
-    """Název projektu pro repo/worktree: pracovní kopie patří pod svůj hlavní repozitář."""
-    if repo in _PROJECT_CACHE:
-        return _PROJECT_CACHE[repo]
-    path, name = Path(repo), Path(repo).name or repo
-    try:
-        common = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, text=True, timeout=3, check=True).stdout.strip()
-        name = Path(common).parent.name if common.endswith("/.git") else name
-    except (OSError, subprocess.SubprocessError):
-        # Smazané/přesunuté pracovní kopie Agent Lease (dev/work/agent-lease-*, nox-*) patří pod hlavní repo.
-        parts = path.parts
-        if "work" in parts and parts.index("work") + 1 < len(parts):
-            first = parts[parts.index("work") + 1]
-            name = "agent-lease-mcp" if first.startswith(("agent-lease", "nox-")) else first
-        elif ".claude" in parts:
-            name = parts[parts.index(".claude") - 1]
-    _PROJECT_CACHE[repo] = name
-    return name
-
-
 ASSETS = {"/assets/ada.webp": ("ada.webp", "image/webp"), "/assets/nox.webp": ("nox.webp", "image/webp"),
           "/favicon.svg": ("favicon.svg", "image/svg+xml"), "/assets/wave.svg": ("wave.svg", "image/svg+xml"), "/favicon.ico": ("favicon.svg", "image/svg+xml")}
 
 POLL_SECONDS = 0.7
-LIVE_POLL_SECONDS = 0.25   # jak rychle poznáme zápis do DB (stat souboru, bez dotazu)
-ROOM_SECONDS = 5.0         # i bez změny: obnoví „před N s“, stáří dat a limity
-SESSION_COOKIE = "agent_lease_session"
-
-
-def session_cookie_name(port: int) -> str:
-    """Cookies prohlížeč neodděluje podle portu: dva weby na jednom stroji (8765 a náhled) by si přihlášení
-    přepisovaly (21. 11.). Výchozí port si jméno ponechá, ať stávající přihlášení dál platí."""
-    return SESSION_COOKIE if port == 8765 else f"{SESSION_COOKIE}_{port}"
-SESSION_MAX_AGE_SECONDS = 7 * 86400   # web běží trvale jako služba; přihlášení stačí jednou týdně (Michal 26. 11.)
 MAX_SSE_CONNECTIONS = 16
 REQUEST_SOCKET_TIMEOUT = 10.0
-SSE_HEARTBEAT_SECONDS = 10.0
-
-
-def _token_path(settings: Settings) -> Path:
-    return settings.db_path.parent / "webui.token"
-
-
-def load_or_create_token(settings: Settings) -> str:
-    """
-    Token žije vedle DB, ne v env — přežije restart procesu i terminálu.
-
-    Vytváří se atomicky rovnou na 0600 (`O_EXCL`), ne `write_text` + dodatečný
-    `chmod` — mezi těma dvěma kroky (nebo když proces spadne přesně mezi nimi)
-    by soubor chvíli ležel na default umasku. Adresář dostává 0700 ze stejného
-    důvodu; existující volnější práva na obou opravíme, ne jen na nových.
-    """
-    path = _token_path(settings)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(path.parent, 0o700)  # mkdir mode neplatí, když adresář už existoval
-    if path.exists():
-        existing = path.read_text().strip()
-        if existing:
-            path.chmod(0o600)
-            return existing
-    token = secrets.token_urlsafe(32)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        # Závod: mezi `exists()` a `open()` token vytvořil jiný proces (druhý
-        # start webui skoro současně) — použij, co napsal on, ne přepisuj.
-        existing = path.read_text().strip()
-        if existing:
-            path.chmod(0o600)
-            return existing
-        raise
-    with os.fdopen(fd, "w") as handle:
-        handle.write(token)
-    return token
-
-
-LOGIN_CODE_FILE = "webui.login"
-LOGIN_CODE_SECONDS = 120
-
-
-def issue_login_code(settings: Settings) -> str:
-    """Jednorázový kód na 2 min pro odkaz do prohlížeče: hlavní token se tak nedostane do URL ani historie."""
-    code = secrets.token_urlsafe(32)
-    path = settings.db_path.parent / LOGIN_CODE_FILE
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_name(f"{LOGIN_CODE_FILE}.{secrets.token_hex(8)}")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as handle:
-        handle.write(f"{code} {time.time() + LOGIN_CODE_SECONDS:.0f}")
-    os.replace(tmp, path)   # platí jen poslední vydaný kód
-    return code
-
-
-def consume_login_code(settings: Settings, code: str) -> bool:
-    path = settings.db_path.parent / LOGIN_CODE_FILE
-    try:
-        stored, expires = path.read_text().split()
-    except (OSError, ValueError):
-        return False
-    if not code or not secrets.compare_digest(code, stored) or time.time() > float(expires):
-        return False
-    try:
-        path.unlink()           # jednorázový: kdo kód smaže první, ten se přihlásí
-    except FileNotFoundError:
-        return False
-    return True
-
-
-REQUEST_READ_DEADLINE = 20.0
-MAX_CONNECTIONS = 64
-
-
-class _DeadlineReader:
-    """Obal rfile: čtení po vypršení `deadline` skončí chybou (pomalý klient = slowloris)."""
-
-    def __init__(self, raw) -> None:
-        self._raw, self.deadline = raw, float("inf")
-
-    def _check(self) -> None:
-        if time.monotonic() > self.deadline:
-            raise TimeoutError("request read deadline")
-
-    def read(self, *a):
-        self._check()
-        return self._raw.read(*a)
-
-    def readline(self, *a):
-        self._check()
-        return self._raw.readline(*a)
-
-    def readinto(self, b):
-        self._check()
-        return self._raw.readinto(b)
-
-    def __getattr__(self, name):
-        return getattr(self._raw, name)
-
-
-class _Reaper:
-    """Jediné vlákno hlídá termíny požadavků a po vypršení spojení zavře.
-
-    Časový limit socketu platí na jedno `recv`; kdo kape po bajtu uvnitř jednoho řádku hlavičky,
-    by ho obcházel donekonečna. Zavření socketu zvenku přeruší i blokující čtení.
-    """
-
-    def __init__(self, period: float = 1.0) -> None:
-        self._deadlines: dict = {}
-        self._lock = Lock()
-        self._period = period
-        self._thread = None
-
-    def watch(self, conn, deadline: float) -> None:
-        with self._lock:
-            self._deadlines[conn] = deadline
-            if self._thread is None:
-                self._thread = Thread(target=self._run, name="agent-lease-web-reaper", daemon=True)
-                self._thread.start()
-
-    def release(self, conn) -> None:
-        with self._lock:
-            self._deadlines.pop(conn, None)
-
-    def reap(self, now: float | None = None) -> int:
-        now = time.monotonic() if now is None else now
-        with self._lock:
-            late = [c for c, d in self._deadlines.items() if d <= now]
-            for c in late:
-                del self._deadlines[c]
-        for c in late:
-            try:
-                c.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-        return len(late)
-
-    def _run(self) -> None:
-        while True:
-            time.sleep(self._period)
-            self.reap()
-
-
-class _ConnectionCap:
-    """Strop souběžných spojení před vytvořením vlákna (ThreadingHTTPServer jinak neomezuje)."""
-
-    max_connections = MAX_CONNECTIONS
-
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self._slots = BoundedSemaphore(self.max_connections)
-
-    def process_request(self, request, client_address):
-        if not self._slots.acquire(blocking=False):
-            return self.shutdown_request(request)
-        try:
-            super().process_request(request, client_address)
-        except Exception:
-            self._slots.release()
-            raise
-
-    def process_request_thread(self, request, client_address):
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self._slots.release()
-
-
-def about_report(store: Store, settings: Settings, port: int) -> dict:
-    """Nastavení → O systému: co běží a kde (bez tajemství)."""
-    from importlib.metadata import PackageNotFoundError, version
-    try:
-        pkg = version("agent-lease-mcp")
-    except PackageNotFoundError:
-        pkg = "neznámá"
-    with store._connect() as con:
-        journal = con.execute("PRAGMA journal_mode").fetchone()[0]
-        messages = con.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
-    runtime = Path(sys.prefix).resolve().parent.name
-    return {"version": pkg, "runtime": runtime if runtime.startswith("runtime-") else "vývojové prostředí",
-            "address": f"http://localhost:{port}", "db": str(settings.db_path), "journal": journal,
-            "messages": messages, "session_days": SESSION_MAX_AGE_SECONDS // 86400, "python": sys.version.split()[0]}
-
-
-def db_version(path: Path) -> int:
-    try:
-        st = os.stat(path)
-    except OSError:
-        return 0
-    return st.st_mtime_ns ^ st.st_size
-
-
-MEMORY_MAX_CHARS = 64_000   # jedna poznámka; delší se ořízne (web je náhled, ne editor)
-
-
-def _memory_files(home: Path) -> list[tuple[str, Path]]:
-    """Skutečná paměť agentů: poznámky Ady (Claude Code auto-memory) a Noxova AGENTS.md. Bez symlinků."""
-    files = [("ada", f) for f in sorted((home / ".claude" / "projects").glob("*/memory/*.md")) if f.name != "MEMORY.md"]
-    files.append(("nox", home / ".codex" / "AGENTS.md"))
-    return [(agent, f) for agent, f in files if f.is_file() and _no_symlink_below(home, f)]
-
-
-def _no_symlink_below(home: Path, f: Path) -> bool:
-    """Review #64: žádná část cesty pod home (.claude, projects, projekt, memory, soubor; .codex) není symlink."""
-    rel = f.relative_to(home)
-    return not any((home / part).is_symlink() for part in [rel, *list(rel.parents)[:-1]])
-
-
-def _stat(f: Path):
-    try:
-        return f.stat()
-    except OSError:   # soubor zmizel mezi výpisem a čtením (review #64): přeskočit, ne shodit stream
-        return None
-
-
-def _front_matter(text: str) -> tuple[dict, str]:
-    if not text.startswith("---\n") or "\n---" not in text[4:]:
-        return {}, text
-    head, body = text[4:].split("\n---", 1)
-    meta = {}
-    for line in head.splitlines():
-        key, sep, value = line.strip().partition(":")
-        if sep and value.strip() and key in ("name", "description", "type"):
-            value = value.strip()
-            if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":   # YAML uvozovky kolem hodnoty
-                value = value[1:-1].replace('\\"', '"')
-            meta[key] = value
-    return meta, body.lstrip("-").lstrip("\n")
-
-
-def memory_version(home: Path | None = None) -> str:
-    """Levná změna paměti (počet, nejnovější čas, velikost) pro živé obnovení stránky."""
-    stats = [st for _, f in _memory_files(home or Path.home()) if (st := _stat(f))]
-    return f"{len(stats)}:{max((s.st_mtime_ns for s in stats), default=0)}:{sum(s.st_size for s in stats)}"
-
-
-def memory_report(home: Path | None = None) -> dict:
-    """Paměť Ady a Noxe pro web (jen čtení, jen přihlášený člověk)."""
-    home = home or Path.home()
-    out: dict[str, list] = {"ada": [], "nox": []}
-    for agent, f in _memory_files(home):
-        try:
-            text, mtime = f.read_text(encoding="utf-8", errors="replace")[:MEMORY_MAX_CHARS], f.stat().st_mtime
-        except OSError:
-            continue
-        meta, body = _front_matter(text)
-        project = f.parent.parent.name if agent == "ada" else ""
-        out[agent].append({"id": f"{agent}:{project}/{f.stem}", "slug": f.stem, "name": meta.get("name") or f.stem,
-                           "description": meta.get("description", ""), "type": meta.get("type") or "none",
-                           "project": project.replace("-", "/").replace("/home/" + home.name, "~") if project else "",
-                           "updated_at": mtime, "body": body.strip()})
-    out["version"] = memory_version(home)
-    return out
-
-
-OPEN_JOB_STATES = ("pending", "leased", "started", "failed", "needs_review", "dead_letter")
-
-
-def open_jobs(store: Store, limit: int = 300) -> list[dict]:
-    """Provoz: úkoly na pozadí, které běží, čekají nebo potřebují zásah (zrušit / znovu / schválit)."""
-    return store.open_tasks(OPEN_JOB_STATES, limit=limit)
-
-
-def usage_report(store: Store, settings: Settings) -> dict:
-    """Spotřeba tokenů pro web: 24 h a 7 dní po agentech, stropy z nastavení, poslední běhy."""
-    now = time.time()
-    agents = {}
-    for agent in ("claude-code", "codex"):
-        agents[agent] = {"day": store.usage_summary(since=now - 86400, recipient=agent),
-                         "week": store.usage_summary(since=now - 7 * 86400, recipient=agent),
-                         "last_at": store.usage_summary(recipient=agent)["last_at"]}
-    return {"agents": agents, "recent": store.usage_recent(limit=30),
-            "caps": {"daily_tokens": settings.daily_budget_tokens, "daily_usd": settings.daily_budget_usd,
-                     "task_tokens": settings.task_budget_tokens, "task_usd": settings.task_budget_usd}}
-
-
-def _sse(event: str, event_id: int | None, payload: dict) -> bytes:
-    lines = [f"event: {event}"]
-    if event_id is not None:
-        lines.append(f"id: {event_id}")
-    lines.append(f"data: {json.dumps(payload, ensure_ascii=False)}")
-    return ("\n".join(lines) + "\n\n").encode("utf-8")
-
-
-def _sse_heartbeat() -> bytes:
-    return b": heartbeat\n\n"
-
-
-def ensure_human_name(settings: Settings) -> str:
-    """
-    Jméno člověka pro místnost, uložené vedle DB (0600). Zakládá ho jen web UI —
-    agenti ho čtou, ale přes vlastní prostředí ho změnit nemohou.
-    """
-    path = settings.db_path.parent / HUMAN_NAME_FILE
-    if not path.exists():
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            pass
-        else:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                fh.write(HUMAN_AGENT)
-    return human_name(settings.db_path)
 
 
 def make_handler(store: Store, settings: Settings, token: str, port: int):
@@ -982,91 +683,7 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
             self._json_response({"paused": stop})
 
         def _handle_events(self, qs: dict[str, list[str]]) -> None:
-            if not self._session_ok():
-                return self._reject(403, "bad token")
-            # Last-Event-ID má přednost před ?since= — to je to, co prohlížeč
-            # pošle sám při reconnectu, a je to spolehlivější než náš JS.
-            last_event_id = self.headers.get("Last-Event-ID")
-            try:
-                since = max(
-                    0, int(last_event_id) if last_event_id else int(qs.get("since", ["0"])[0])
-                )
-            except ValueError:
-                return self._reject(400, "since/Last-Event-ID must be an integer")
-
-            if not sse_slots.acquire(blocking=False):
-                return self._reject(503, "too many event streams")
-
-            try:
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self._security_headers()
-                self.send_header("Cache-Control", "no-cache, no-store")
-                self.send_header("Connection", "keep-alive")
-                self.send_header("X-Accel-Buffering", "no")
-                self.end_headers()
-
-                next_room_at = 0.0
-                next_heartbeat_at = 0.0
-                stream_session = self._session_id()
-                reaper.release(getattr(self, "connection", None))   # stream je dlouhý záměrně; hlídá ho platnost přihlášení
-                last_version, backlog = None, False
-                last_memory, next_memory_at = None, 0.0
-                while self._session_alive(stream_session):   # po vypršení přihlášení stream skončí
-                    # Skutečně živě (Michal 27. 11.): každý zápis do DB mění soubor (journal DELETE),
-                    # takže změnu poznáme hned a pošleme ji; bez změny jen levná kontrola času souboru.
-                    version = db_version(settings.db_path)
-                    changed = version != last_version
-                    last_version = version
-                    if time.monotonic() >= next_memory_at:   # poznámky agentů nejsou v DB: stat ~190 souborů 1× za s
-                        next_memory_at = time.monotonic() + 1.0
-                        memory = memory_version()
-                        changed = changed or (last_memory is not None and memory != last_memory)
-                        last_memory = memory
-                    # Plná dávka = možná další čekají; fallback čte inbox i bez změny verze (mtime^size není bezkolizní).
-                    drain = changed or backlog or time.monotonic() >= next_room_at
-                    messages = store.inbox(since_id=since, limit=200) if drain else []
-                    backlog = len(messages) >= 200
-                    for message in messages:
-                        self.wfile.write(_sse("message", message["id"], message))
-                        since = max(since, message["id"])
-                    if messages:
-                        self.wfile.flush()
-
-                    now = time.monotonic()
-                    if changed or now >= next_room_at:
-                        room = {
-                            "version": version,
-                            "peers": store.peers(),
-                            "claims": [c.as_dict() for c in store.claims()],
-                            "board": store.board(),
-                            # Bez stavu pauzy by živá aktualizace přepsala tlačítko
-                            # „Obnovit" na „Zastavit" a člověk by stop zapnul znovu.
-                            "paused": store.paused(),
-                            "reviews": store.reviews(limit=30),
-                            "mode": store.mode(),
-                            "reviews_all": store.reviews(limit=200, include_closed=True),   # Přehled: postup i u uzavřených
-                            "quality_runs": store.quality_runs(limit=30),
-                            "quality_requests": store.quality_requests(limit=30),
-                            "messages": store.latest_messages(limit=200),
-                            "memory_version": memory_version(),   # Paměť se obnoví hned po změně poznámky
-                        }
-                        room["projects"] = {r["repo"]: project_of(r["repo"]) for r in room["reviews_all"] if r.get("repo")}
-                        self.wfile.write(_sse("room", None, room))
-                        self.wfile.flush()
-                        next_room_at = now + ROOM_SECONDS
-
-                    if now >= next_heartbeat_at:
-                        self.wfile.write(_sse_heartbeat())
-                        self.wfile.flush()
-                        next_heartbeat_at = now + SSE_HEARTBEAT_SECONDS
-
-                    if not backlog:
-                        time.sleep(LIVE_POLL_SECONDS)
-            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
-                return  # klient zavřel kartu nebo se prohlížeč odpojil
-            finally:
-                sse_slots.release()
+            return handle_events(self, qs, store, settings, sse_slots, reaper)
 
     Handler.sse_slots = sse_slots
     Handler.sessions = sessions
@@ -1084,8 +701,9 @@ _WEB_DIR = Path(__file__).with_name("web")
 
 def _load_page() -> str:
     shell = (_WEB_DIR / "index.html").read_text(encoding="utf-8")
-    css = (_WEB_DIR / "app.css").read_text(encoding="utf-8")
-    js = (_WEB_DIR / "app.js").read_text(encoding="utf-8")
+    # Michal 1. 12.: max 800 řádků na soubor → CSS a JS po částech (web/css, web/js), skládané v pořadí jmen.
+    css = "".join(p.read_text(encoding="utf-8") for p in sorted((_WEB_DIR / "css").glob("*.css")))
+    js = "".join(p.read_text(encoding="utf-8") for p in sorted((_WEB_DIR / "js").glob("*.js")))
     return shell.replace("{{CSS}}", css, 1).replace("{{JS}}", js, 1)
 
 
@@ -1112,48 +730,6 @@ def open_url(url: str) -> bool:
             except (OSError, subprocess.SubprocessError):
                 pass
     return webbrowser.open(url)
-
-
-PROC_TCP_TABLES = ("/proc/net/tcp", "/proc/net/tcp6")
-
-
-def listener_owned_by_me(port: int, tables: tuple[str, ...] = PROC_TCP_TABLES) -> bool | None:
-    """Naslouchá na portu proces tohoto uživatele? None = nejde zjistit (není Linux /proc)."""
-    found = None
-    for name in tables:
-        try:
-            rows = Path(name).read_text().splitlines()[1:]
-        except OSError:
-            continue
-        for row in rows:
-            f = row.split()
-            if len(f) > 7 and f[3] == "0A" and int(f[1].rsplit(":", 1)[1], 16) == port:   # 0A = LISTEN
-                if int(f[7]) != os.getuid():
-                    return False
-                found = True
-    return found
-
-
-WSL_FORWARDERS = {"wslrelay", "wslhost", "wslservice"}
-
-
-def windows_port_forwards_to_wsl(port: int) -> bool:
-    """Ve WSL prohlížeč jde na localhost Windows. Když tam port drží jiný program než předávání WSL, je to cizí cíl."""
-    ps = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
-    # Fail-closed (review #55): každá chyba dotazu ukončí skript bez koncové značky = neověřeno.
-    script = ("$ErrorActionPreference = 'Stop'; "
-              f"$l = @(Get-NetTCPConnection -State Listen | Where-Object {{ $_.LocalPort -eq {int(port)} }}); "
-              "foreach ($c in $l) { try { (Get-Process -Id $c.OwningProcess).ProcessName } catch { 'unknown-process' } }; "
-              "'AL-END'")
-    try:
-        out = subprocess.run([ps, "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=20,
-                             cwd="/mnt/c" if Path("/mnt/c").is_dir() else None, check=True).stdout
-    except (OSError, subprocess.SubprocessError):
-        return False   # nejde ověřit = nepředávat
-    lines = [n.strip() for n in out.splitlines() if n.strip()]
-    if not lines or lines[-1] != "AL-END":
-        return False                   # dotaz nedoběhl celý = neověřeno
-    return {n.lower() for n in lines[:-1]} <= WSL_FORWARDERS   # nic = ve Windows port nikdo nedrží (mirrored)
 
 
 def login(port: int = 8765) -> int:

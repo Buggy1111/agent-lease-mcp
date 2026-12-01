@@ -1093,7 +1093,8 @@ def test_settings_confirmations_and_keyboard_are_stable():
 def test_page_is_assembled_from_web_files():
     """Refaktoring 27. 11.: HTML, CSS a JS jsou v web/*.html|css|js; složená stránka nesmí mít zbytek šablony."""
     web = Path(webui.__file__).with_name("web")
-    assert {"index.html", "app.css", "app.js"} <= {p.name for p in web.iterdir()}
+    assert (web / "index.html").is_file() and list((web / "js").glob("*.js")) and list((web / "css").glob("*.css"))
+    assert all(len(p.read_text().splitlines()) <= 800 for p in [*web.rglob("*.js"), *web.rglob("*.css"), *web.rglob("*.html")])
     assert "{{CSS}}" not in PAGE_HTML and "{{JS}}" not in PAGE_HTML
     assert PAGE_HTML.count("<script>") == 1 and PAGE_HTML.count("<style>") == 1
 
