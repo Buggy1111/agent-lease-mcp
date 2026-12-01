@@ -1,0 +1,45 @@
+/* Synthetic task actions; no browser, network, or live Agent Lease state. */
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const source = fs.readFileSync(path.join(__dirname, '../../src/agent_lease_mcp/web/app.js'), 'utf8');
+const element = () => ({children: [], appendChild(child) { this.children.push(child); },
+  get childElementCount() { return this.children.length; }});
+const posts = [], controls = [];
+let promptText = '';
+const context = vm.createContext({document: {createElement: element},
+  post: (...args) => posts.push(args), control: (...args) => controls.push(args),
+  prompt: text => { promptText = text; return 'TEST ONLY approved'; }, confirm: () => true});
+vm.runInContext(source.slice(source.indexOf('const TASK_ERROR ='), source.indexOf('function attentionItems()')), context);
+vm.runInContext(source.slice(source.indexOf('function renderTaskActions('), source.indexOf('function renderPause(')), context);
+const base = {id: 2458, kind: 'task', recipient: 'codex', state: 'needs_review',
+  last_error: 'fix: waiting for the human to approve this write-mode run',
+  fix: {repo: '/TEST-ONLY/repo', base_commit: 'a'.repeat(40), allowed: ['src', 'tests']}};
+const actions = changes => {
+  const root = element();
+  context.renderTaskActions({...base, ...changes}, root);
+  return root.children[0].children;
+};
+const held = actions({});
+assert(!held.some(b => b.textContent === '↻ Zkusit znovu'));
+const approve = held.find(b => b.textContent === 'Povolit zápis jednou');
+assert(approve);
+approve.onclick();
+assert(promptText.includes('/TEST-ONLY/repo') && promptText.includes('src, tests'));
+assert.equal(posts[0][0], '/api/approve-fix');
+assert.equal(posts[0][1].id, 2458);
+assert.equal(posts[0][1].to, 'codex');
+assert.equal(posts[0][1].reason, 'TEST ONLY approved');
+assert.equal(controls.length, 0);
+assert.match(vm.runInContext(`TASK_ERROR(${JSON.stringify(base.last_error)})`, context), /Povolit zápis jednou/);
+for (const state of ['failed', 'needs_review', 'dead_letter']) {
+  const retry = actions({state, last_error: 'TEST ONLY failure'}).find(b => b.textContent === '↻ Zkusit znovu');
+  assert(retry, state);
+  retry.onclick();
+}
+assert.equal(controls.length, 3);
+assert(actions({last_error: 'fix: operator policy does not allow this repository or agent'})
+  .some(b => b.textContent === '↻ Zkusit znovu'));
+assert(actions({state: 'pending', last_error: ''}).some(b => b.textContent === 'Povolit zápis jednou'));
+console.log('PASS: write approval has its own action; retry remains available for failures');

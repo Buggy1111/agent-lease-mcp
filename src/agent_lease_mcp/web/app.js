@@ -227,6 +227,7 @@ function renderWork() {
 function openRoomTasks() { showView("room", {focus: false}); document.querySelector('[data-filter="task"]').click(); }
 // ── „Čeká na tebe“: jedno místo pro všechno, co potřebuje člověka ──
 const TASK_ERROR = e => !e ? "" : e === "worker lease expired after start" ? "Běh na pozadí nedoběhl (most přestal hlásit průběh). Výsledek není jistý, proto se sám neopakuje."
+  : e.startsWith("fix: waiting for the human") ? "Oprava čeká na tvé povolení zápisu. Použij tlačítko „Povolit zápis jednou“; „Zkusit znovu“ zápis nepovoluje."
   : e.startsWith("quarantine") ? "Úkol zadržela bezpečnostní kontrola." : e.startsWith("fix:") ? "Oprava se zápisem do repozitáře čeká na tvé povolení."
   : e.startsWith("checkpoint:") ? "Pracovní složka se od uložení změnila." : e;
 function attentionItems() {
@@ -563,6 +564,7 @@ function renderMessage(m, {live = false} = {}) {
 
 function renderTaskActions(m,div) {
   if (m.kind === "task" && m.recipient && m.state) {
+    const awaitingFixApproval = m.fix && m.state === "needs_review" && (m.last_error || "").startsWith("fix: waiting for the human");
     const actions = document.createElement("div");
     actions.className = "actions";
     const add = (label, fn) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.onclick = fn; actions.appendChild(b); };
@@ -599,7 +601,7 @@ Proč ji povolit? (zaznamená se)`);
         if (reason) post("/api/approve-resume", {id: m.id, to: m.recipient, reason});
       });
     }
-    if (["failed", "needs_review", "dead_letter"].includes(m.state)) {
+    if (["failed", "needs_review", "dead_letter"].includes(m.state) && !awaitingFixApproval) {
       add("↻ Zkusit znovu", () => control("retry", m.id, m.recipient));
     }
     if (actions.childElementCount) div.appendChild(actions);
