@@ -519,7 +519,8 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
                 if parts.path == "/api/jobs":
                     return self._json_response({"jobs": open_jobs(store)})
                 if parts.path == "/api/catalog":
-                    return self._handle_asset("catalog.json", "application/json")
+                    from .catalog import catalog_report
+                    return self._json_response(catalog_report(settings.db_path.parent))
                 if parts.path == "/api/usage":
                     return self._json_response(usage_report(store, settings))
                 try:
@@ -615,6 +616,19 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
                 return self._json_response(result)
             if parts.path in ("/api/knowledge-add", "/api/knowledge-verdict"):
                 return self._handle_knowledge_write(parts.path.endswith("add"))
+            if parts.path == "/api/catalog-check":
+                # Ověření připojení spouští ~25 MCP serverů (~1 GB): mimo cgroup webu (MemoryMax 512M), jedno naráz.
+                exe = Path(sys.executable).with_name("agent-lease")
+                try:
+                    run = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", "--unit=agent-lease-catalog-check",
+                                          "-p", "MemoryMax=3G", f"--setenv=AGENT_LEASE_DB={settings.db_path}", "--setenv=AGENT_NAME=web",
+                                          str(exe), "catalog-check"], capture_output=True, text=True, timeout=15, check=False)
+                except (OSError, subprocess.TimeoutExpired):
+                    return self._reject(503, "ověření nejde spustit (systemd-run)")
+                if run.returncode != 0:
+                    return self._reject(409, "ověření už běží" if "already" in run.stderr else "ověření se nespustilo")
+                store.record(web_agent, "catalog-check", "", "")
+                return self._json_response({"started": True})
             if parts.path == "/api/logout":
                 session_id = self._session_id()
                 with sessions_lock:

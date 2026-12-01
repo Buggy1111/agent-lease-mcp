@@ -900,8 +900,6 @@ i[data-ic] svg { width:22px; height:22px; }
 .cat-table { width:100%; border-collapse:collapse; font-size:13.5px; } .cat-table th { text-align:left; color:var(--text-dim); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--border); }
 .cat-table td { padding:7px 8px; border-bottom:1px solid var(--border-soft); vertical-align:top; overflow-wrap:anywhere; } .cat-table td:first-child { font-weight:600; }
 .st-pill { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; border:1px solid var(--border); white-space:nowrap; }
-.st-pill.verified { color:#8AF7C2; border-color:rgba(0,231,121,.6); background:rgba(0,231,121,.12); } .st-pill.enabled { color:#9FE8FF; border-color:rgba(4,207,255,.5); background:rgba(4,207,255,.1); }
-.st-pill.failed { color:var(--bad-text); border-color:rgba(255,90,110,.6); background:rgba(255,90,110,.12); } .st-pill.installed,.st-pill.path { color:var(--text-dim); }
 .use-agent { padding:12px 0; border-bottom:1px solid var(--border-soft); } .use-agent:last-child { border-bottom:0; }
 .use-agent .who { display:flex; align-items:center; gap:10px; } .use-agent img { width:38px; height:38px; border-radius:50%; object-fit:cover; object-position:top; }
 .use-agent dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:8px 0 0; font-size:13.5px; } .use-agent dt { color:var(--text-dim); } .use-agent dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
@@ -994,3 +992,9 @@ body.room-focus .now-bar { display:none; }
 .mem-lead { font-size:15px; font-weight:600; margin:12px 0; line-height:1.45; }
 .mem-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13.5px; line-height:1.6; }
 .mem-link { font:inherit; color:var(--blue); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline; }
+
+/* ── Katalog živě (1. 12.) ── */
+.cat-check { margin-top:14px; padding:12px; border:1px solid var(--border-soft); border-radius:12px; display:flex; flex-direction:column; gap:8px; }
+.cat-check .note { margin:0; }
+.st-pill.ok { color:var(--ok); } .st-pill.warn { color:var(--warn); } .st-pill.bad { color:var(--bad-text); } .st-pill.on { color:var(--blue); } .st-pill.muted { color:var(--text-dim); }
+.cat-none { color:var(--text-dim); }

@@ -212,6 +212,8 @@ def main(argv: list[str] | None = None) -> int:
                              help="D3: prove the research read boundary of a client (spends a few tokens)")
     p_probe.add_argument("--agent", default="claude-code")
 
+    sub.add_parser("catalog-check", help="D: verify Ada's MCP connections for the web catalog (~1 min)")
+
     p_overdue = sub.add_parser("overdue", help="messages nobody acknowledged / undelivered")
     p_overdue.add_argument("--seconds", type=int, default=120)
 
@@ -359,6 +361,14 @@ def main(argv: list[str] | None = None) -> int:
             if state.resets_at else ""
         print(f"{args.agent}: {state.state} ({state.source}){reset}")
         return 0 if state.state != "unknown" else 1
+    if args.cmd == "catalog-check":
+        from .catalog import run_health_check
+        result = run_health_check(settings.db_path.parent)
+        counts = {s: list(result["ada"].values()).count(s) for s in set(result["ada"].values())}
+        print(f"catalog-check: {len(result['ada'])} MCP, {counts}, {result['took']} s"
+              + (f", chyba {result['error']}" if result.get("error") else ""))
+        return 0 if not result.get("error") else 1
+
     if args.cmd == "research-probe":
         from pathlib import Path as _Path
 
