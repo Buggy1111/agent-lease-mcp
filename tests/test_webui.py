@@ -1229,3 +1229,26 @@ def test_live_catalog_reads_names_only_never_secrets(tmp_path: Path):
     assert nox == {("mcp", "shelly"): True, ("mcp", "off"): False, ("plugin", "p"): True}
     assert catalog.parse_claude_mcp_list("x: https://a?t=TEST-ONLY-SECRET - ✔ Connected\nplugin:a:b: npx y - ✘ Failed\n") == \
         {"x": "connected", "plugin:a:b": "failed"}
+
+
+def test_catalog_check_failure_and_codex_system_skills(tmp_path: Path, monkeypatch):
+    """Review #66: nenulový exit = chyba (bez stderr); vestavěné skills Codexu (.codex/skills/.system) se počítají."""
+    from agent_lease_mcp import catalog
+    (tmp_path / ".codex" / "skills" / ".system" / "imagegen").mkdir(parents=True)
+    (tmp_path / ".codex" / "skills" / ".system" / "imagegen" / "SKILL.md").write_text("x")
+    assert ("skill", "imagegen", "systém") in {(i["kind"], i["name"], i["scope"]) for i in catalog.nox_inventory(tmp_path)}
+    monkeypatch.setattr(catalog.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "TEST ONLY /tajna/cesta"})())
+    result = catalog.run_health_check(tmp_path)
+    assert result["error"] == "exit 1" and result["ada"] == {} and "tajna" not in json.dumps(result)
+
+
+def test_task_actions_ui_regression_runs_in_ci():
+    """Review #67: Node regrese tlačítek úkolu (čekání na povolení zápisu ≠ Zkusit znovu) běží v pytest/CI."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node není k dispozici")
+    script = Path(__file__).parent / "ui" / "task_actions_checks.cjs"
+    run = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=False)
+    assert run.returncode == 0, run.stderr

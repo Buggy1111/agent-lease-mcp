@@ -65,6 +65,15 @@ establishSession()
   })
   .catch(() => { updateStatus("retry"); showLoginHelp(); });
 
+// Další kolo = úkol opravy pro autora (Michal 28. 11.: „ať to jde, když to zadám“); řekne, co se stalo a kde dál.
+function grantCycle(id, reason) {
+  return fetch("/api/review-grant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({id, reason}) })
+    .then(r => r.ok ? r.json().then(d => {
+      alert(d.fix_task ? `Hotovo. Úkol opravy #${d.fix_task} je v Provozu → Úkoly na pozadí. Klikni u něj „Povolit zápis jednou“ a agent se pustí do práce; oprava se sama vrátí do review #${id}.`
+        : `Kolo je povolené, ale opravu nejde spustit: repozitář tohoto review už neexistuje (přesunutý). Review #${id} zavři.`);
+      return true; }) : r.text().then(t => { alert(t); return false; }))
+    .catch(() => { alert("Spojení se nezdařilo. Zkontroluj stav v Kvalitě před opakováním."); return false; });
+}
 function post(url, body) {
   return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .then(r => { if (!r.ok) r.text().then(t => alert(t)); return r.ok; })

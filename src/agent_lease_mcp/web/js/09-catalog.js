@@ -6,14 +6,15 @@ const CAT_ST = {connected: ["funguje", "ok"], needs_auth: ["čeká na přihláš
 function catItems(agent) {   // inventura + stav připojení (u Ady); MCP z pluginů a konektory claude.ai zná jen ověření
   if (!catalog) return [];
   const health = agent === "ada" ? catalog.health.ada : {};
+  const checked = i => i.scope === "globálně" || i.scope === "~";   // `claude mcp list` běží v ~ (review #66)
   const items = catalog.agents[agent].map(i => ({...i, st: i.kind === "mcp" && agent === "ada" && catalog.health.at
-    ? (health[i.name] || "unchecked") : i.enabled ? "enabled" : "disabled"}));
+    ? (checked(i) ? health[i.name] || "unchecked" : "unchecked") : i.enabled ? "enabled" : "disabled"}));
   if (agent === "ada") Object.entries(health).forEach(([name, st]) => { if (!items.some(i => i.kind === "mcp" && i.name === name))
     items.push({name, kind: "mcp", scope: name.startsWith("claude.ai") ? "konektor claude.ai" : name.startsWith("plugin:") ? "z pluginu" : "jinde", st}); });
   return items;
 }
-function loadCatalog(force) {
-  if (catalog && !force) return renderCatalog();
+function loadCatalog() {
+  if (catalog) renderCatalog();
   return fetch("/api/catalog").then(r => r.ok ? r.json() : Promise.reject(r)).then(d => { catalog = d; renderCatalog(); return d; })
     .catch(() => { document.getElementById("catBody").textContent = "Katalog se nepodařilo načíst."; });
 }
@@ -34,11 +35,12 @@ function renderCatalog() {
   const q = document.getElementById("catQuery").value.trim().toLowerCase(), body = document.getElementById("catBody");
   if (catAgent === "both") {
     const key = i => i.kind + ":" + i.name.toLowerCase(), names = new Map();
-    [["ada", ada], ["nox", nox]].forEach(([a, list]) => list.forEach(i => { const k = key(i); const r = names.get(k) || {name: i.name, kind: i.kind}; r[a] = i; names.set(k, r); }));
+    [["ada", ada], ["nox", nox]].forEach(([a, list]) => list.forEach(i => { const k = key(i); const r = names.get(k) || {name: i.name, kind: i.kind}; (r[a] = r[a] || []).push(i); names.set(k, r); }));
     const rows = [...names.values()], who = r => r.ada && r.nox ? "both" : r.ada ? "ada" : "nox";
     document.getElementById("catTitle").textContent = "Porovnání Ada × Nox";
     setHTMLIfChanged(document.getElementById("catChips"), chipsHTML([["all", `Vše (${rows.length})`], ["both", `Mají oba (${rows.filter(r => who(r) === "both").length})`], ["ada", `Jen Ada (${rows.filter(r => who(r) === "ada").length})`], ["nox", `Jen Nox (${rows.filter(r => who(r) === "nox").length})`]], catStatus, "data-cat-st"));
-    const mark = i => i ? `<span class="st-pill ${CAT_ST[i.st][1]}">${CAT_ST[i.st][0]}</span>` : '<span class="cat-none">–</span>';
+    const mark = list => { if (!list) return '<span class="cat-none">–</span>';   // víc rozsahů = všechny, ne jen poslední
+      return list.map(i => `<span class="st-pill ${CAT_ST[i.st][1]}" title="${esc(i.scope || "")}">${CAT_ST[i.st][0]}${list.length > 1 ? " · " + esc(i.scope || "") : ""}</span>`).join(" "); };
     const list = rows.filter(r => (catStatus === "all" || who(r) === catStatus) && (!q || r.name.toLowerCase().includes(q)));
     setHTMLIfChanged(body, Object.keys(CAT_KIND).map(k => { const part = list.filter(r => r.kind === k).sort((a, b) => a.name.localeCompare(b.name));
       return part.length ? `<section class="cat-section"><h3>${CAT_KIND[k]} <span class="h-count">(${part.length})</span></h3><table class="cat-table"><thead><tr><th scope="col">Název</th><th scope="col">Ada</th><th scope="col">Nox</th></tr></thead><tbody>${part.map(r => `<tr><td>${esc(r.name)}</td><td>${mark(r.ada)}</td><td>${mark(r.nox)}</td></tr>`).join("")}</tbody></table></section>` : ""; }).join("") || "<div class='empty'>Nic neodpovídá filtru.</div>");
@@ -57,7 +59,7 @@ function catalogCheck() {
   catChecking = true; renderCatalog();
   fetch("/api/catalog-check", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"})
     .then(r => r.ok ? null : r.text().then(t => Promise.reject(t)))
-    .then(() => new Promise(done => { let left = 60; const t = setInterval(() => loadCatalog(true).then(d => {   // ~1 min, max 5 min
+    .then(() => new Promise(done => { let left = 60; const t = setInterval(() => loadCatalog().then(d => {   // ~1 min, max 5 min
       if ((d && d.health.at !== before) || --left <= 0) { clearInterval(t); done(); } }), 5000); }))
     .catch(e => alert(String(e || "Ověření se nespustilo.")))
     .finally(() => { catChecking = false; renderCatalog(); });

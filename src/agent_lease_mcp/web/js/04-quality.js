@@ -154,7 +154,7 @@ function renderQualityGate() {
   });
   document.querySelectorAll("[data-rv-grant]").forEach(b => b.onclick = () => {
     const reason = prompt("Proč povolit další kolo oprav? (zapíše se do historie)");
-    if (reason && reason.trim()) { b.disabled = true; post("/api/review-grant", {id: Number(b.dataset.rvGrant), reason}).then(ok => { if (!ok) b.disabled = false; }); }
+    if (reason && reason.trim()) { b.disabled = true; grantCycle(Number(b.dataset.rvGrant), reason).then(ok => { if (!ok) b.disabled = false; }); }
   });
 }
 function renderQualityProject() {

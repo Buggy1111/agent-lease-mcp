@@ -227,6 +227,7 @@ function renderWork() {
 function openRoomTasks() { showView("room", {focus: false}); document.querySelector('[data-filter="task"]').click(); }
 // ── „Čeká na tebe“: jedno místo pro všechno, co potřebuje člověka ──
 const TASK_ERROR = e => !e ? "" : e === "worker lease expired after start" ? "Běh na pozadí nedoběhl (most přestal hlásit průběh). Výsledek není jistý, proto se sám neopakuje."
+  : e.startsWith("fix: waiting for the human") ? "Oprava čeká na tvé povolení zápisu. Použij tlačítko „Povolit zápis jednou“; „Zkusit znovu“ zápis nepovoluje."
   : e.startsWith("quarantine") ? "Úkol zadržela bezpečnostní kontrola." : e.startsWith("fix:") ? "Oprava se zápisem do repozitáře čeká na tvé povolení."
   : e.startsWith("checkpoint:") ? "Pracovní složka se od uložení změnila." : e;
 function attentionItems() {
@@ -253,7 +254,7 @@ function renderAttention() {
     if (it.kind === "review") {
       const v = it.r;
       div.innerHTML = `<h3>Review #${v.id}: ${esc(v.topic.slice(0, 140))}</h3><p>${esc(nameOf(v.author))} → ${esc(nameOf(v.reviewer))} · vyčerpaná 3 kola oprav, rozhoduješ ty.</p><div class="btns"><button class="btn" data-a="grant">Povolit ještě 1 kolo</button><button class="btn" data-a="close">Uzavřít review</button></div>`;
-      div.querySelector('[data-a="grant"]').onclick = () => { const reason = prompt("Proč povolit další kolo oprav? (zapíše se)"); if (reason && reason.trim()) post("/api/review-grant", {id: v.id, reason}); };
+      div.querySelector('[data-a="grant"]').onclick = () => { const reason = prompt("Proč povolit další kolo oprav? (zapíše se)"); if (reason && reason.trim()) grantCycle(v.id, reason); };
       div.querySelector('[data-a="close"]').onclick = () => { const reason = prompt("Proč uzavřít? (zapíše se)", "převezmu sám"); if (reason && reason.trim()) post("/api/review-close", {id: v.id, reason}); };
     } else if (it.kind === "task") {
       const m = it.m;

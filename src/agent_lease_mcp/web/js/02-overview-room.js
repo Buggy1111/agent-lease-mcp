@@ -270,6 +270,7 @@ function renderMessage(m, {live = false} = {}) {
 
 function renderTaskActions(m,div) {
   if (m.kind === "task" && m.recipient && m.state) {
+    const awaitingFixApproval = m.fix && m.state === "needs_review" && (m.last_error || "").startsWith("fix: waiting for the human");
     const actions = document.createElement("div");
     actions.className = "actions";
     const add = (label, fn) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.onclick = fn; actions.appendChild(b); };
@@ -306,7 +307,7 @@ Proč ji povolit? (zaznamená se)`);
         if (reason) post("/api/approve-resume", {id: m.id, to: m.recipient, reason});
       });
     }
-    if (["failed", "needs_review", "dead_letter"].includes(m.state)) {
+    if (["failed", "needs_review", "dead_letter"].includes(m.state) && !awaitingFixApproval) {
       add("↻ Zkusit znovu", () => control("retry", m.id, m.recipient));
     }
     if (actions.childElementCount) div.appendChild(actions);
@@ -410,7 +411,7 @@ function renderReviews(list) {
       grant.className = "btn"; grant.textContent = "Povolit ještě 1 kolo";
       grant.onclick = () => {
         const reason = prompt("Proč povolit další kolo oprav? (zaznamená se)");
-        if (reason) post("/api/review-grant", {id: v.id, reason});
+        if (reason) grantCycle(v.id, reason);
       };
       const close = document.createElement("button");
       close.className = "btn"; close.textContent = "Uzavřít review";
