@@ -963,7 +963,7 @@ def test_ops_catalog_and_history_endpoints_need_session_and_filter(tmp_path: Pat
     usage = json.loads(call_handler(store, settings, "secret", "GET", "/api/usage", headers=cookie, handler_type=h)[1])
     assert set(usage["agents"]) == {"claude-code", "codex"} and "caps" in usage and usage["recent"] == []
     catalog = json.loads(call_handler(store, settings, "secret", "GET", "/api/catalog", headers=cookie, handler_type=h)[1])
-    assert {"ada", "nox"} == set(catalog["agents"]) and all(sec["rows"] for secs in catalog["agents"].values() for sec in secs)
+    assert {"ada", "nox"} == set(catalog["agents"]) and set(catalog["health"]) >= {"at", "ada"}
 
 
 def test_worktrees_group_under_their_main_project(tmp_path: Path):
@@ -1034,8 +1034,7 @@ def test_live_refresh_keeps_last_change_history_pages_and_catalog_status_column(
     """Review #60: dobíhající obnova, sloučení historie podle ID, stav katalogu jen ze sloupce Stav."""
     assert "refreshPending = true;" in PAGE_HTML and 'addEventListener("visibilitychange"' in PAGE_HTML
     assert "function mergeHistory(current, fresh)" in PAGE_HTML and 'loadOps("live")' in PAGE_HTML
-    assert "const statusCol = sec => sec.columns.findIndex(c => /^stav/i.test(c));" in PAGE_HTML
-    assert "CAT_STATUS(r.join" not in PAGE_HTML
+    assert "function catItems(agent)" in PAGE_HTML and "CAT_STATUS(r.join" not in PAGE_HTML
 
 
 def test_last_data_change_is_never_dropped_behaviour():
@@ -1205,3 +1204,27 @@ def test_memory_rejects_symlinked_dirs_and_survives_vanishing_files(tmp_path: Pa
     monkeypatch.setattr(Path, "is_file", lambda self: True)
     monkeypatch.setattr(Path, "stat", vanishing)
     assert webui.memory_version(tmp_path).startswith("0:")
+
+
+def test_live_catalog_reads_names_only_never_secrets(tmp_path: Path):
+    """Katalog (1. 12.): živá inventura z nastavení Ady a Noxe; z konfigurace jen názvy a stav, žádné příkazy/URL/env."""
+    from agent_lease_mcp import catalog
+    (tmp_path / ".claude" / "plugins").mkdir(parents=True)
+    (tmp_path / ".claude" / "skills" / "moje").mkdir(parents=True)
+    (tmp_path / ".claude" / "skills" / "moje" / "SKILL.md").write_text("x")
+    (tmp_path / ".claude.json").write_text(json.dumps({"mcpServers": {"tajny": {"command": "x", "env": {"TOKEN": "TEST-ONLY-SECRET"}}},
+                                                       "projects": {str(tmp_path / "p"): {"mcpServers": {"web": {"url": "https://x/?k=TEST-ONLY-SECRET"}}}}}))
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {"a@m": True, "b@m": False}}))
+    (tmp_path / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {"a@m": [{"version": "1.2"}]}}))
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".codex" / "config.toml").write_text('[mcp_servers.shelly]\ncommand = "/x"\nenv = { K = "TEST-ONLY-SECRET" }\n'
+                                                     '[mcp_servers.off]\nurl = "https://y"\nenabled = false\n[plugins."p@m"]\nenabled = true\n')
+    report = catalog.catalog_report(tmp_path, tmp_path)
+    assert "TEST-ONLY-SECRET" not in json.dumps(report) and "https://" not in json.dumps(report)
+    ada = {(i["kind"], i["name"]): i for i in report["agents"]["ada"]}
+    assert ada[("mcp", "web")]["scope"] == "~/p" and ada[("plugin", "a")]["version"] == "1.2" and not ada[("plugin", "b")]["enabled"]
+    assert ("skill", "moje") in ada
+    nox = {(i["kind"], i["name"]): i["enabled"] for i in report["agents"]["nox"]}
+    assert nox == {("mcp", "shelly"): True, ("mcp", "off"): False, ("plugin", "p"): True}
+    assert catalog.parse_claude_mcp_list("x: https://a?t=TEST-ONLY-SECRET - ✔ Connected\nplugin:a:b: npx y - ✘ Failed\n") == \
+        {"x": "connected", "plugin:a:b": "failed"}
