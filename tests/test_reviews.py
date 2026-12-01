@@ -328,3 +328,16 @@ def test_failed_fix_round_reverts_the_grant(store, tmp_path):
     after = store.review_get(rid)
     assert after["state"] == "escalated" and after["max_fix_cycles"] == 3
     assert after["events"][-1]["event"] == "grant-revert"
+
+
+def test_next_c2_round_of_an_unassigned_review_comes_from_the_last_verdict(store, tmp_path):
+    """Review #65 kolo 2: i navazující kolo smyčky C2 u review bez recenzenta má odesílatele."""
+    rid = store.review_open(AUTHOR, str(tmp_path), "TEST ONLY", reviewer="", head_commit=A, secret_findings=[])["id"]
+    with store._connect() as con:
+        con.execute("UPDATE reviews SET state='escalated', fix_cycles=3, verdict_by=?, verdict_note='TEST ONLY x' "
+                    "WHERE id=?", (REVIEWER, rid))
+    first = store.review_grant_cycle("michal", rid, "znovu")["fix_task"]
+    second = store._fix_loop_next_round(rid, "TEST ONLY další připomínka")
+    sent = {j["id"]: j for j in store.jobs(AUTHOR)}
+    assert sent[first]["agent"] == REVIEWER and sent[second]["agent"] == REVIEWER
+    assert "TEST ONLY další připomínka" in sent[second]["text"]
