@@ -81,9 +81,10 @@ def nox_inventory(home: Path) -> list[dict]:
         plugin = plugin if isinstance(plugin, dict) else {}
         items.append({"name": key.split("@")[0], "kind": "plugin", "scope": key.split("@")[-1],
                       "enabled": plugin.get("enabled", True) is not False})
-    for base in (home / ".codex" / "skills", home / ".agents" / "skills"):
+    for base, scope in ((home / ".codex" / "skills", "globálně"), (home / ".codex" / "skills" / ".system", "systém"),
+                        (home / ".agents" / "skills", "globálně")):   # .system = vestavěné skills Codexu (review #66)
         for name in _skills(base):
-            items.append({"name": name, "kind": "skill", "scope": "globálně", "enabled": True})
+            items.append({"name": name, "kind": "skill", "scope": scope, "enabled": True})
     return items
 
 
@@ -102,9 +103,11 @@ def run_health_check(state_dir: Path, *, timeout: int = 240) -> dict:
     started = time.time()
     try:
         claude = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")   # systemd PATH ho nemá
-        out = subprocess.run([claude, "mcp", "list"], capture_output=True, text=True, timeout=timeout,
-                             cwd=str(Path.home()), check=False).stdout
-        result = {"at": started, "took": round(time.time() - started, 1), "ada": parse_claude_mcp_list(out)}
+        run = subprocess.run([claude, "mcp", "list"], capture_output=True, text=True, timeout=timeout,
+                             cwd=str(Path.home()), check=False)
+        result = {"at": started, "took": round(time.time() - started, 1), "ada": parse_claude_mcp_list(run.stdout)}
+        if run.returncode != 0:   # review #66: jen kód, ne surový stderr (může obsahovat cesty/URL)
+            result = {**result, "ada": {}, "error": f"exit {run.returncode}"}
     except (OSError, subprocess.TimeoutExpired) as exc:
         result = {"at": started, "took": round(time.time() - started, 1), "ada": {}, "error": type(exc).__name__}
     path = state_dir / HEALTH_FILE
