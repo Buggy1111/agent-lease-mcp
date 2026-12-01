@@ -1239,3 +1239,15 @@ def test_catalog_check_failure_and_codex_system_skills(tmp_path: Path, monkeypat
     monkeypatch.setattr(catalog.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "TEST ONLY /tajna/cesta"})())
     result = catalog.run_health_check(tmp_path)
     assert result["error"] == "exit 1" and result["ada"] == {} and "tajna" not in json.dumps(result)
+
+
+def test_task_actions_ui_regression_runs_in_ci():
+    """Review #67: Node regrese tlačítek úkolu (čekání na povolení zápisu ≠ Zkusit znovu) běží v pytest/CI."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node není k dispozici")
+    script = Path(__file__).parent / "ui" / "task_actions_checks.cjs"
+    run = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=False)
+    assert run.returncode == 0, run.stderr
