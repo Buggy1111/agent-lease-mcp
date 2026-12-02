@@ -213,6 +213,9 @@ def main(argv: list[str] | None = None) -> int:
     p_probe.add_argument("--agent", default="claude-code")
 
     sub.add_parser("catalog-check", help="D: verify Ada's MCP connections for the web catalog (~1 min)")
+    hints = sub.add_parser("tool-hints", help="D: show the tool hints a bridge would add to this task text")
+    hints.add_argument("--agent", choices=["claude-code", "codex"], required=True)
+    hints.add_argument("text")
 
     p_overdue = sub.add_parser("overdue", help="messages nobody acknowledged / undelivered")
     p_overdue.add_argument("--seconds", type=int, default=120)
@@ -368,6 +371,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"catalog-check: {len(result['ada'])} MCP, {counts}, {result['took']} s"
               + (f", chyba {result['error']}" if result.get("error") else ""))
         return 0 if not result.get("error") else 1
+    if args.cmd == "tool-hints":   # pilot fáze D: totéž, co by most přidal do zadání
+        from .catalog import HEALTH_FILE, _load_json
+        from .tool_hints import prompt_block, recommend
+        health = _load_json(settings.db_path.parent / HEALTH_FILE).get("ada") or {}
+        block = prompt_block(recommend(args.text, args.agent, health=health if args.agent == "claude-code" else {}))
+        print(block.strip() or "no hints")
+        return 0
 
     if args.cmd == "research-probe":
         from pathlib import Path as _Path
