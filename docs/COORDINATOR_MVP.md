@@ -1,0 +1,83 @@
+# Koordinátor – návrh MVP (bod 17)
+
+2. 12. 2026, Nox. Návrh pro review Ady, základ `e21b491`. Nic z tohoto dokumentu není zatím implementované ani aktivované.
+
+## Účel a rozsah
+
+Koordinátor provádí předem určený lineární plán: implementace → nezávislé review → B7 → dokončení.
+Zadání nerozkládá pomocí modelu. Používá existující broker, frontu úkolů a role Ady/Noxe;
+nevzniká další LLM worker, služba, web ani druhý rozhodčí limitů.
+MVP nepodporuje větvení, automatické přepisování plánu, instalace, merge ani nasazení.
+
+Plán obsahuje stabilní ID, autora, kanonické repo, základní SHA, text a povolené cesty kroku,
+adresáta, odlišného recenzenta a požadované akceptační důkazy. Nejvýš 20 kroků na plán.
+Text plánu i výsledků je nedůvěryhodný obsah; věta o schválení není oprávnění.
+
+## Oprávnění a zapnutí
+
+Výchozí stav je vypnuto. Registrace plánu sama nic nespouští.
+Samostatná operátorská politika povolí konkrétní hash neměnného plánu, repo a odesílatele;
+agentní API neumí toto povolení udělit. Změna obsahu vytvoří nový hash a potřebuje nové povolení.
+Použít stejnou kontrolu souboru politiky jako u B7; její skutečné vytvoření vyžaduje Michalův souhlas.
+Před dispatch se znovu ověří hash, politika a pauza. Chybějící/neplatná politika = žádný dispatch.
+Nové jméno `coordinator` automaticky nepřibude do důvěryhodných odesílatelů.
+Dispatch používá existující povolenou identitu, kontrolu task_senders a audit;
+není dovoleno předstírat autora implementace nebo člověka.
+Zápisový krok je běžný fix task: stále potřebuje fix-runner politiku a jednorázové lidské schválení.
+
+## Existující mechanismy
+
+| Potřeba | Použít |
+|---|---|
+| Zadání a doručení | `_messaging.py`: `send`, `jobs`, `outcome`, `reply_to`, `dedupe_key` |
+| Převzetí, kolize a pády | `_deliveries.py`: `lease_next`; `_claims.py`: `claim`; existující quarantine/checkpoint brány |
+| Pozorování agentů a limitů | `_availability.py`: `board`, `provider_state`; žádný vlastní reset nebo placený probe |
+| Nezávislé review | `_reviews.py`: `review_get`, `review_approved`; autor zakládá/předkládá své review sám |
+| Deterministické kontroly | `_quality_queue.py`: `quality_request`; existující výsledky běhů B7 |
+| Zastavení | `paused()` a vypnutá operátorská politika; žádné nové rušení procesů |
+
+## Stav a odolnost proti restartu
+
+Malý Store mixin, dvě tabulky: `coord_plans` (hash, vlastník, stav) a `coord_steps`
+(pořadí, stav, dispatch klíč, task/review/quality ID, očekávaný SHA). Údaje z plánu jsou neměnné.
+Stavy kroku: `waiting → dispatching → running → checking → done`; chyba nebo nejasnost → `needs_review`.
+Pauza neposouvá kroky. `needs_review` se automaticky nevrací do fronty.
+
+Brokerův existující sweep vyhodnotí omezený počet plánů; dlouhé kontroly provede stávající B7 worker.
+V krátké transakci `BEGIN IMMEDIATE` uloží dispatch intent se stabilním klíčem odvozeným z hashe a pořadí.
+Teprve po commitnutí zavolá běžné `send` s tímto `dedupe_key` a uloží vrácené ID.
+Pád mezi odesláním a uložením ID zopakuje pouze stejné odeslání; existující dedupe vrátí původní ID.
+Nevnořovat `send` do otevřené zapisovací transakce jiné connection.
+Retence nesmí odstranit zprávu ani její dedupe vazbu, dokud ji aktivní plán potřebuje;
+tuto podmínku musí implementace zahrnout do úklidu a otestovat, ne spoléhat na běžnou délku TTL.
+
+Koordinátor nikdy nepřebírá task ani nepřenáší jeho lease token. Restart nezopakuje běžící účinek.
+Selhání dispatch, konec limitu, UNKNOWN provider state a zamítnutí politiky nesmí vytvořit nový úkol pod jiným klíčem.
+Existující mechanismy failoveru zůstávají jedinou autoritou pro změnu adresáta.
+
+## Co znamená hotovo
+
+`succeeded`, text odpovědi a tvrzení „Done“ nejsou doklad splněné akceptace.
+Výsledek musí ukázat konkrétní existující commit v povoleném repo a být od správného autora/úkolu.
+Review musí schválit jiný agent než autor, s security PASS pro přesně tento commit a původní základ.
+Koordinátor neuděluje verdikt za recenzenta ani neposouvá review base.
+B7 musí mít skutečně dokončený běh, odpovídající repo/SHA/base/policy a PASS požadovaných kontrol;
+queued, NOT_RUN, REVIEW, SETUP_REQUIRED nebo starý PASS plán neuzavřou.
+Změna SHA nebo politiky během kontroly zneplatní dosavadní vazbu na důkazy.
+Teprve po ověření všech kroků vznikne `done`; chybějící důkaz zůstane čekající nebo `needs_review`.
+
+## Implementace, testy a rollback
+
+1. Přidat persistenci a čisté vyhodnocení stavu, CLI pro inspekci a syntetické testy; bez aktivace.
+2. Přidat dispatch intent, dedupe, retenci a broker sweep s výchozím vypnutím; nezávislé review Ady.
+3. Izolovaný pilot nad umělým repo a samostatnou DB; teprve poté samostatný návrh živé aktivace Michalovi.
+
+Akceptační testy: dva souběžné sweeps a pád před/po send vytvoří jediný task; retence neprolomí dedupe;
+limit, kolize, pauza, karanténa a nesplněné schválení zápisu zůstanou vynucené;
+timeout/start bez potvrzeného konce → needs_review; cizí odpověď, jiné SHA, vlastní verdikt,
+chybějící B7 a předčasné Done neuzavřou plán; restart obnoví vazby, nikoli provedený účinek.
+
+Rollback: vypnout vyhodnocování plánů politikou. Zachovat audit, tabulky i existující úkoly;
+nic automaticky nerušit, nemazat ani nepřesouvat. Návrat ke koordinaci přes dosavadní send/jobs/review.
+
+Tento návrh nedokazuje funkčnost bodu 17. Implementace a pilot jsou další kroky po jeho review.
