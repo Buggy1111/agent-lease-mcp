@@ -383,10 +383,10 @@ def checkpoint(message_id: int, lease_token: str = "", step_done: str = "", next
     HEAD and the state of uncommitted files are recorded automatically.
     In a background bridge run leave `lease_token` empty: the bridge saves it for you.
     """
-    head, dirty = _workspace_state()
-    if not lease_token:   # headless běh mostu: předat mostu, token zůstává jen v něm
-        return {"ok": handoff_checkpoint(message_id, step_done, next_step, evidence, head, dirty),
+    if not lease_token:   # headless běh mostu: předat mostu, token i otisk kopie zůstávají u něj
+        return {"ok": handoff_checkpoint(message_id, step_done, next_step, evidence),
                 "id": message_id, "via": "bridge"}
+    head, dirty = _workspace_state()
     ok = _store.checkpoint(message_id, _settings.agent, lease_token, step_done, next_step,
                            head, dirty, evidence)
     return {"ok": ok, "id": message_id, "git_head": head}

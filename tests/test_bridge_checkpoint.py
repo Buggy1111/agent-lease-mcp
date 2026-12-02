@@ -72,6 +72,14 @@ def test_bridge_saves_the_run_checkpoint_with_its_own_lease(tmp_path, monkeypatc
     Bridge(store, "codex", "echo {prompt}", interactive_grace=0, after_message_id=0).step()
     cp = store.get_checkpoint(mid, "codex")
     assert cp["step_done"] == "TEST ONLY hotový krok A" and cp["next_step"] == "krok B" and cp["attempt"] == 1
+    assert (cp["git_head"], cp["dirty"]) == br.workspace.workspace_state(os.getcwd())   # otisk od mostu
+
+
+def test_forged_fingerprint_in_the_file_is_ignored(tmp_path):
+    """Security review #82: běh nesmí podvrhnout git_head/dirty a obejít bránu A6."""
+    path = tmp_path / "checkpoint.json"
+    path.write_text('{"step_done": "TEST ONLY", "git_head": "f" * 40, "dirty": "forged"}'.replace('"f" * 40', '"ffff"'))
+    assert bridge_scope.read_handoff(path, [None]) == {"step_done": "TEST ONLY", "next_step": "", "evidence": ""}
 
 
 def test_mcp_checkpoint_without_token_goes_through_the_bridge(tmp_path, monkeypatch):

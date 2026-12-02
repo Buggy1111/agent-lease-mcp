@@ -60,14 +60,14 @@ def checkpoint_file() -> Path | None:
 MAX_CHECKPOINT_BYTES = 16_384
 
 
-def handoff_checkpoint(message_id: int, step_done: str, next_step: str = "", evidence: str = "",
-                       git_head: str = "", dirty: str = "") -> bool:
+def handoff_checkpoint(message_id: int, step_done: str, next_step: str = "", evidence: str = "") -> bool:
     """Headless běh zapíše checkpoint svého úkolu do souboru mostu (atomicky, bez symlinků)."""
     path = checkpoint_file()
     if path is None or bridge_task() != str(message_id) or not step_done.strip():
         return False
-    data = json.dumps({"step_done": step_done, "next_step": next_step, "evidence": evidence,
-                       "git_head": git_head, "dirty": dirty}, ensure_ascii=False).encode()
+    # otisk pracovní kopie (git_head, dirty) sem nepatří: spočítá ho most sám (A6, security review)
+    data = json.dumps({"step_done": step_done, "next_step": next_step, "evidence": evidence},
+                      ensure_ascii=False).encode()
     if len(data) > MAX_CHECKPOINT_BYTES:
         return False
     tmp = path.with_name(f".{path.name}.{os.getpid()}")
@@ -92,7 +92,7 @@ def read_handoff(path: Path, seen: list) -> dict | None:
         data = json.loads(path.read_bytes())
     except (OSError, ValueError):
         return None
-    fields = ("step_done", "next_step", "evidence", "git_head", "dirty")
+    fields = ("step_done", "next_step", "evidence")
     if not isinstance(data, dict) or not all(isinstance(data.get(k, ""), str) for k in fields):
         return None
     return {k: data.get(k, "") for k in fields}

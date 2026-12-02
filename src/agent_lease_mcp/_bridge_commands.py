@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import bridge_scope
+from . import bridge_scope, workspace
 from .cgroup import CgroupWatchdog, CommandCgroup
 
 # `{prompt}` se nahradí jedním argumentem (bez shellu → žádná injekce přes text zprávy).
@@ -374,8 +374,9 @@ class CheckpointHandoff:
         if cp is None:
             return False
         try:
+            head, dirty = workspace.workspace_state(os.getcwd())   # otisk počítá most, ne běh (A6)
             return store.checkpoint(mid, agent, token, cp["step_done"], cp["next_step"],
-                                    cp["git_head"], cp["dirty"], cp["evidence"])
+                                    head, dirty, cp["evidence"])
         except Exception:  # noqa: BLE001 — vadný checkpoint agenta nesmí shodit dohled
             return False
 
