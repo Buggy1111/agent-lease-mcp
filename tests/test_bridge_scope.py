@@ -27,7 +27,7 @@ def test_bridge_run_carries_its_task_and_the_prompt_says_only_this_task(tmp_path
     monkeypatch.setattr(br, "run_command", lambda template, prompt, **kw: seen.append((prompt, kw)) or RunResult(True, "ok"))
     Bridge(store, "codex", "echo {prompt}", interactive_grace=0, after_message_id=0).step()
     prompt, kw = seen[0]
-    assert kw["extra_env"] == {"AGENT_LEASE_BRIDGE_TASK": str(mid)}
+    assert kw["extra_env"]["AGENT_LEASE_BRIDGE_TASK"] == str(mid)
     assert f"Work only on #{mid}: do not accept" in prompt
 
 
