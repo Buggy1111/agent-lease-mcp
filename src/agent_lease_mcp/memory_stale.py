@@ -14,6 +14,14 @@ MAX_PATHS = 20
 _PATH = re.compile(r"(?<![\w/~.-])~?(?:/[\w.@+-]+)+")   # filtr na vlastní domov je níž
 
 
+def _inside(path: Path, home: Path) -> bool:
+    """Cesta po rozvinutí symlinků zůstane pod domovem (neexistující část se nerozvíjí)."""
+    try:
+        return path.resolve().is_relative_to(home.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
 def missing_paths(text: str, home: Path) -> list[str]:
     """Cesty pod domovem zmíněné v textu, které neexistují (nejvýš MAX_PATHS, v pořadí výskytu)."""
     out: list[str] = []
@@ -22,7 +30,13 @@ def missing_paths(text: str, home: Path) -> list[str]:
         if "/..." in raw or not raw.startswith(("~/", f"{home}/")):
             continue
         path = Path(str(home) + raw[1:]) if raw.startswith("~") else Path(raw)
-        if raw not in out and not path.exists():
+        if raw in out or ".." in path.parts or not _inside(path, home):
+            continue   # review #80: ../ ani symlink ven z domova se nezkoumá
+        try:
+            exists = path.exists()
+        except OSError:   # třeba příliš dlouhé jméno: přeskočit, ne shodit report
+            continue
+        if not exists:
             out.append(raw)
             if len(out) >= MAX_PATHS:
                 break

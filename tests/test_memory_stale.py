@@ -41,3 +41,20 @@ def test_knowledge_entries_for_the_web_get_missing_paths(tmp_path):
     (home / "dev" / "kept").mkdir(parents=True)
     out = with_missing([{"id": 1, "symptom": "TEST ONLY", "solution": "~/dev/kept a ~/dev/gone"}], home)
     assert out == [{"id": 1, "symptom": "TEST ONLY", "solution": "~/dev/kept a ~/dev/gone", "missing": ["~/dev/gone"]}]
+
+
+def test_paths_cannot_escape_home_via_dotdot_or_symlink(tmp_path):
+    """Review #80: ani ../, ani symlink pod domovem nesmí prozradit existenci souboru mimo domov."""
+    home = tmp_path / "home" / "tester"
+    home.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    (outside / "exists").mkdir(parents=True)
+    (home / "link").symlink_to(outside)
+    text = "~/../../outside/exists ~/../../outside/gone ~/link/exists ~/link/gone"
+    assert missing_paths(text, home) == []
+
+
+def test_overlong_name_is_skipped_not_raised(tmp_path):
+    home = tmp_path / "home" / "tester"
+    home.mkdir(parents=True)
+    assert missing_paths("~/" + "x" * 300 + " ~/dev/gone", home) == ["~/dev/gone"]
