@@ -149,7 +149,7 @@ def run_command(template: str, prompt: str, *, timeout: float, on_tick=None,
                 final = ""
             if final:
                 # zachovat cleanup_failed a ostatní příznaky (Nox #555/1)
-                return dataclasses.replace(result, output=final[-4000:])
+                return dataclasses.replace(result, output=clip_answer(final))
         return result
 
 
@@ -326,8 +326,19 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
     if proc.returncode != 0 and _RATE_LIMIT.search(output):
         return RunResult(False, output[-1500:], True, parse_retry_after(output),
                          cleanup_failed=not gone, usage=usage, returncode=proc.returncode)
-    return RunResult(proc.returncode == 0, output[-tail:], cleanup_failed=not gone,
-                     usage=usage, returncode=proc.returncode)
+    answer = proc.returncode == 0 and bool(usage) and usage.get("source") == "claude-json"
+    return RunResult(proc.returncode == 0, clip_answer(output) if answer else output[-tail:],
+                     cleanup_failed=not gone, usage=usage, returncode=proc.returncode)
+
+
+ANSWER_CHARS = 12_000   # hotová odpověď agenta; pod MAX_TEXT_CHARS (20 000) i s hlavičkou výsledku
+
+
+def clip_answer(text: str, limit: int = ANSWER_CHARS) -> str:
+    """Odpověď se čte od začátku: delší zkrátit na začátek s poznámkou (2. 12.: konec-4000 ztratil půlku posudku)."""
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + f"\n\n[… zkráceno: odpověď měla {len(text)} znaků, zobrazeno prvních {limit}]"
 
 
 def run_status(agent: str, mid: int, began: float, activity: list, now: float) -> str:
@@ -499,4 +510,4 @@ def run_openrouter(prompt: str, *, model: str, api_key: str, base_url: str = OPE
         text = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
         return RunResult(False, f"OpenRouter: unexpected response: {str(data)[:300]}")
-    return RunResult(True, str(text).strip()[-4000:])
+    return RunResult(True, clip_answer(str(text).strip()))
