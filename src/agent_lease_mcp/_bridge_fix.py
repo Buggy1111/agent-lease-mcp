@@ -120,13 +120,14 @@ class BridgeFixMixin:
 
         try:
             result = _bridge.run_command(command, prompt, timeout=self.max_runtime or self.timeout, on_tick=tick,
-                                 activity=getattr(tick, "activity", None),
+                                 activity=getattr(tick, "activity", None), extra_env=_bridge.bridge_task_env(mid),
                                  gate=lambda: launch_gate(self.store.db_path),
                                  can_launch=can_launch_fix,
                                  use_cgroup=self.use_cgroup, on_cgroup_created=self._run_fence.record_cgroup,
                                  idle_timeout=self.timeout if self.max_runtime else None,
                                  wrap=lambda argv, tmp: fix_runner.sandbox_argv(
                                      clone, argv, home=real_home, run_home=run_home, extra_rw=(tmp,),
+                                     env={**os.environ, **_bridge.bridge_task_env(mid)},
                                      ro_paths=_bridge.fix_ro_paths(), hide_abs=(str(self.store.db_path.parent),)))
         except BaseException:
             self._cleanup_blocked = True

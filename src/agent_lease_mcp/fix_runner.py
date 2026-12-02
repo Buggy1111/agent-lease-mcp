@@ -74,7 +74,9 @@ def prepare(repo: Path, base_commit: str, workdir: Path) -> Path:
 ENV_PASS = ("LANG", "LC_ALL", "TERM", "USER", "LOGNAME", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
             "CODEX_API_KEY", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
             # D3: výzkumný běh vypíná konektory claude.ai (research_runner nastaví "false")
-            "ENABLE_CLAUDEAI_MCP_SERVERS")
+            "ENABLE_CLAUDEAI_MCP_SERVERS",
+            # běh opravy smí jen svůj úkol (bridge_scope); --clearenv by ho jinak zahodil
+            "AGENT_LEASE_BRIDGE_TASK")
 
 
 def prepare_home(workdir: Path, real_home: Path, files: tuple[str, ...]) -> Path:
