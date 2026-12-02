@@ -213,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     p_probe.add_argument("--agent", default="claude-code")
 
     sub.add_parser("catalog-check", help="D: verify Ada's MCP connections for the web catalog (~1 min)")
+    sub.add_parser("memory-stale", help="list memory notes and knowledge entries that mention paths that no longer exist")
     hints = sub.add_parser("tool-hints", help="D: show the tool hints a bridge would add to this task text")
     hints.add_argument("--agent", choices=["claude-code", "codex"], required=True)
     hints.add_argument("text")
@@ -371,6 +372,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"catalog-check: {len(result['ada'])} MCP, {counts}, {result['took']} s"
               + (f", chyba {result['error']}" if result.get("error") else ""))
         return 0 if not result.get("error") else 1
+    if args.cmd == "memory-stale":   # jen čtení: nic nepřepisuje
+        from pathlib import Path
+
+        from .memory_stale import stale_report
+        from .web_data import memory_report
+        rows = stale_report(memory_report(), [], Path.home())   # knowledge jen ve webu (broker ho CLI nedá)
+        for row in rows:
+            print(f"{row['source']} {row['id']} {row['title'][:70]}: {', '.join(row['missing'])}")
+        print(f"memory-stale: {len(rows)} with missing paths")
+        return 0
     if args.cmd == "tool-hints":   # pilot fáze D: totéž, co by most přidal do zadání
         from .catalog import HEALTH_FILE, _load_json
         from .tool_hints import prompt_block, recommend

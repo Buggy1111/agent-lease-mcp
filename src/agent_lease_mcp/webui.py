@@ -34,11 +34,12 @@ from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 
 from .config import Settings
+
+# Vyděleno kvůli limitu 800 řádků (Michal 1. 12.); jména zůstávají dostupná i jako webui.* (cli, testy).
+from .memory_stale import with_missing
 from .models import MessageKind
 from .passkey import PasskeyError, Passkeys
 from .store import Store
-
-# Vyděleno kvůli limitu 800 řádků (Michal 1. 12.); jména zůstávají dostupná i jako webui.* (cli, testy).
 from .web_data import (  # noqa: F401
     _PROJECT_CACHE,
     HISTORY_NOISE,
@@ -641,7 +642,7 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
                     entries = store.knowledge_list(project=project, status=status, limit=100)
             except ValueError as exc:
                 return self._reject(400, str(exc))
-            self._json_response({"entries": entries})
+            self._json_response({"entries": with_missing(entries)})   # + cesty, které už neexistují
 
         def _handle_knowledge_write(self, add: bool) -> None:
             """D1: člověk zapíše záznam, nebo ho ověří / zamítne / označí za zastaralý."""
