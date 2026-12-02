@@ -125,7 +125,7 @@ Nasazeno restartem webu (`runtime-08715f2`; proti `3a5b457` jen `webui.py`, `sto
 
 ## 1. 12. – Další kolo = úkol opravy (#65), Katalog živě (#66), Povolit zápis (#67)
 
-- `984c0f2` (#65, Nox approved + security PASS po 1 kole): „Povolit další kolo“ u eskalovaného review založí úkol
+- `984c0f2` (#65, Nox approved + security PASS po 2 kolech oprav): „Povolit další kolo“ u eskalovaného review založí úkol
   opravy (nebo další kolo smyčky), odesílatel = reviewer; při chybě se povolení vrátí a web řekne proč.
   Nasazeno restartem webu (`runtime-984c0f2`). Broker běží dál, takže záložní `_round_sender` ve verdiktové
   smyčce platí až po jeho restartu.
