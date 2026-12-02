@@ -31,7 +31,7 @@ Riziko je jediné: „lazy“ odpovědi se nesmí plést s „neověřeno“. To
 | Kód | tree-sitter AST, ~40 jazyků, lokálně, bez LLM; hrany `EXTRACTED` / `INFERRED`; `graph.json`, dotazy `query/path/explain` |
 | Mimo kód | Dokumenty, PDF a média jdou přes model asistenta nebo API klíč: to už je odesílání obsahu ven |
 | Aktualizace | `--update` jen změněné soubory, `graphify watch`; `graphify hook install` dává git hooky post-commit, post-checkout, post-merge a post-rewrite, takže pull s merge i rebase graf obnoví. Mezery zůstávají: necommitnuté editace a linked worktrees (hooky je přeskakují). |
-| Hooky v klientech (konfigurace, ne runtime ověření) | Claude Code / CodeBuddy: `hook-guard` před Read/Grep; `GRAPHIFY_HOOK_STRICT=1` umí jednou za relaci **odmítnout** čtení souboru (fail-open, 2 s). Codex: PreToolUse s matcherem `Bash` volá `hook-check`, který je no-op; ke grafu vedou jen instrukce. Jak se to chová v headless bězích mostů, neověřeno. |
+| Hooky v klientech (konfigurace, ne runtime ověření) | Claude Code / CodeBuddy: `hook-guard` před Read/Grep; `GRAPHIFY_HOOK_STRICT=1` umí jednou za relaci **odmítnout** čtení souboru (fail-open, timeout 10 s v install.py). Codex: PreToolUse s matcherem `Bash` volá `hook-check`, který je no-op; ke grafu vedou jen instrukce. Jak se to chová v headless bězích mostů, neověřeno. |
 | Komerce | README opakovaně odkazuje na placenou „always-on“ verzi (app.graphify.com). OSS CLI uvádí „no telemetry“. |
 
 **Proč zatím ne:**
