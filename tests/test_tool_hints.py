@@ -39,6 +39,7 @@ def test_recommends_only_enabled_global_tools_with_reason(tmp_path):
     # Nox: vypnutý chrome-devtools ne, rea ano
     assert recommend("web", "codex", home)["missing"] == ["UI úkol: návrh a vizuální kontrola"]
     assert recommend("dekompiluj firmware", "codex", home)["hints"][0]["name"] == "rea"
+    assert recommend("Refactor the module architecture", "claude-code", home)["missing"] == ["navigace v kódu a návrh"]
 
 
 def test_failed_mcp_health_is_not_trusted_and_count_is_capped(tmp_path):
@@ -48,6 +49,14 @@ def test_failed_mcp_health_is_not_trusted_and_count_is_capped(tmp_path):
     assert len(out["hints"]) == MAX_HINTS
     assert [h["name"] for h in out["hints"]] == ["frontend-design", "owasp-security", "hyperframes"]
     assert recommend("css", "claude-code", home, health={"playwright": "failed"})["hints"][0]["name"] == "frontend-design"
+    # jediný kandidát je MCP: selhané i needs_auth se nedoporučí, připojené ano (review #71)
+    settings = home / ".claude" / "settings.json"
+    settings.write_text(json.dumps({"enabledPlugins": {"frontend-design@x": False}}))
+    assert recommend("css", "claude-code", home)["hints"][0]["name"] == "playwright"
+    assert recommend("css", "claude-code", home, health={"playwright": "connected"})["hints"][0]["name"] == "playwright"
+    for state in ("failed", "needs_auth"):
+        assert recommend("css", "claude-code", home, health={"playwright": state}) == \
+            {"hints": [], "missing": ["UI úkol: návrh a vizuální kontrola"]}
     assert recommend("nic z pravidel", "codex", home) == {"hints": [], "missing": []}
 
 

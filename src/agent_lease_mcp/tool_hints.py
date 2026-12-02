@@ -27,7 +27,7 @@ RULES: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     (r"(anonymiz|osobní údaj|rodné číslo|gdpr)",
      ("czech-document-anonymization", "ufal"), "osobní údaje", "nic neposílat ven bez souhlasu"),
     (r"(pytest|\bpython\b|\bruff\b|\buv\b)", ("modern-python",), "Python nástroje projektu", "držet se nástrojů repa"),
-    (r"(architektur|refaktor|závislost\w* v kódu|codebase)",
+    (r"(architektur|architecture|refaktor|refactor|závislost\w* v kódu|codebase)",
      ("socraticode", "senior-architect"), "navigace v kódu a návrh", "graf je pomůcka, zdroj je kód"),
     (r"pocketbase", ("pb-check",), "PocketBase", "jen kontrola kódu"),
     (r"(reverz|dekompil|decompil|ghidra|firmware|binárk)", ("ghidra", "rea"),
