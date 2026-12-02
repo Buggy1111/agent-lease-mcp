@@ -9,7 +9,7 @@ Anthropicu**. Nezávislý posudek Noxe teprve přijde.
 |---|---|---|
 | Oddělit generátor a hodnotitele; hodnotitel má být skeptický, s pevnými prahy (*Harness design*) | Autor nikdy neschvaluje; review vázané na commit; B6 security + secret scan; nejvýš 3 kola, pak člověk | **UŽ MÁME** |
 | „Hotovo“ jen po ověření end-to-end, zákaz upravovat kritéria (*Effective harnesses*) | B7 hlídá oslabování testů a CI; reviewer pouští testy na izolovaném archivu | **UŽ MÁME**; **OVĚŘIT** negativní scénář „předčasné Done“ (A6/B7) jako test |
-| Strukturovaný handoff místo kompakce u dlouhých běhů | Checkpoint A6: krok, další krok, otisk pracovního stromu, lidské schválení při změně; vkládá se jako data | **UŽ MÁME** mechanismus. Agenti ho v praxi nevolají: tabulka `checkpoints` je prázdná. **NAVRHNOUT**: most při `needs_review` po timeoutu požádá o checkpoint, neplnit ho sám. |
+| Strukturovaný handoff místo kompakce u dlouhých běhů | Checkpoint A6: krok, další krok, otisk pracovního stromu, lidské schválení při změně; vkládá se jako data | **UŽ MÁME** mechanismus. Agenti ho v praxi nevolají: tabulka `checkpoints` je prázdná. **NAVRHNOUT**: průběžný checkpoint ještě za platného pokusu. `checkpoint` přijme jen `started` úkol s platným lease a headless běh dnes token nemá, takže návrh musí vyřešit, jak ho zapíše. Timeout → `needs_review` zůstává beze změny. |
 | Rutina na startu relace: progress, git log, smoke test | Hook `room` na startu, inbox, nájmy; smoke test chybí | **OVĚŘIT**, jestli by krátká povinná kontrola stavu (HEAD, otevřená review) ušetřila chyby. Měřit na běhu mostu. |
 | Paměť: pravidlo + jak se ověřilo; potvrzené / nepotvrzené (*Components of memory*) | `knowledge`: `status=unverified`, `evidence`, ověřuje druhý agent (`verified_by`, `verdict_evidence`) | **UŽ MÁME** |
 | Malá vrchní vrstva vkládaná vždy, jako index | Adin `MEMORY.md` = index 138 řádků / 18,9 kB (limit Claude Code 200 řádků / 25 kB); Noxův `AGENTS.md` 1,2 kB | **UŽ MÁME**, ale Adin index je na 69 % limitu. **NAVRHNOUT** pravidelné pročištění. |
@@ -25,8 +25,9 @@ Anthropicu**. Nezávislý posudek Noxe teprve přijde.
    padá. Verdikt musí být changes_requested. Dnes to stojí jen na pečlivosti reviewera.
 2. **Report zastaralé paměti** (report-only, bez LLM): poznámky Ady a záznamy `knowledge` s cestou,
    funkcí nebo commitem, který už neexistuje, jako seznam v Paměti na webu.
-3. **Checkpoint u dlouhých běhů:** po timeoutu nebo zastavení most požádá agenta o checkpoint v další
-   instrukci, místo aby úkol jen spadl do `needs_review`.
+3. **Průběžný checkpoint u dlouhých běhů:** agent zapisuje checkpoint ještě za platného pokusu (dnes to
+   headless běh neumí, protože nemá lease token). Po timeoutu zůstává `needs_review`. Navázat jde jen po lidském
+   retry nebo resume a s ověřením dřívějších efektů (A6, `test_matching_workspace_checkpoint_still_requires_effect_verification`).
 4. Smoke test na startu relace mostu, až bude změřený přínos.
 
 Žádná z položek nemění živé prompty, hooky, paměť ani oprávnění bez Michalova souhlasu. Body 1 a 2

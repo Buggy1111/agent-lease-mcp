@@ -30,27 +30,30 @@ Riziko je jediné: „lazy“ odpovědi se nesmí plést s „neověřeno“. To
 | Licence | Apache-2.0 (kompatibilní s MIT, při převzetí kódu notice; integrace jako CLI nic nepřebírá) |
 | Kód | tree-sitter AST, ~40 jazyků, lokálně, bez LLM; hrany `EXTRACTED` / `INFERRED`; `graph.json`, dotazy `query/path/explain` |
 | Mimo kód | Dokumenty, PDF a média jdou přes model asistenta nebo API klíč: to už je odesílání obsahu ven |
-| Aktualizace | `--update` jen změněné soubory, `graphify watch`, **git hooky** (rebuild po commitu a checkoutu) |
-| Hooky v klientech | `hook-guard` před Read/Grep; `GRAPHIFY_HOOK_STRICT=1` umí jednou za relaci **odmítnout** čtení souboru. Fail-open, 2 s limit. |
+| Aktualizace | `--update` jen změněné soubory, `graphify watch`; `graphify hook install` dává git hooky post-commit, post-checkout, post-merge a post-rewrite, takže pull s merge i rebase graf obnoví. Mezery zůstávají: necommitnuté editace a linked worktrees (hooky je přeskakují). |
+| Hooky v klientech (konfigurace, ne runtime ověření) | Claude Code / CodeBuddy: `hook-guard` před Read/Grep; `GRAPHIFY_HOOK_STRICT=1` umí jednou za relaci **odmítnout** čtení souboru (fail-open, 2 s). Codex: PreToolUse s matcherem `Bash` volá `hook-check`, který je no-op; ke grafu vedou jen instrukce. Jak se to chová v headless bězích mostů, neověřeno. |
 | Komerce | README opakovaně odkazuje na placenou „always-on“ verzi (app.graphify.com). OSS CLI uvádí „no telemetry“. |
 
 **Proč zatím ne:**
 1. **Překryv:** Ada má SocratiCode (sémantické hledání + graf závislostí) a Ponytail mapu kódu na startu
    relace. Graphify by byl třetí index téhož.
-2. **Kolize hooků:** Agent Lease má PreToolUse hook na nájmy. Druhý PreToolUse, který Read/Grep přesměrovává
-   nebo odmítá, mění chování obou agentů a mostů. To je změna živých hooků, a ta potřebuje Michalův souhlas.
+2. **Kolize hooků:** Agent Lease má PreToolUse hook na nájmy. U Ady by druhý PreToolUse (`hook-guard`)
+   Read/Grep přesměroval nebo odmítl; u Noxe je `hook-check` no-op, ale instalátor mění stejný soubor hooků.
+   Obojí je změna živých hooků, a ta potřebuje Michalův souhlas.
 3. **Zápisy do repa:** git hooky a `graphify-out/` v pracovním stromu. U sdíleného repa s nájmy by se to muselo
    nárokovat a držet mimo commity.
-4. **Zastarání:** po `git pull` je potřeba ruční `graphify update .`. Zastaralý graf v kontextu je horší než žádný.
+4. **Zastarání:** bez git hooků je po každé změně potřeba `graphify update .`; s hooky zůstávají mezery
+   u necommitnuté práce a ve worktrees. Zastaralý graf v kontextu je horší než žádný.
 
 **Co si vzít (INSPIROVAT SE):** značení `EXTRACTED` / `INFERRED` u každé vazby. Stejná myšlenka se hodí
 do katalogu D a do paměti: odlišit, co je přečtené, od toho, co je odvozené.
 
 ## A/B pilot (TODO P1) – návrh, nespouštět bez schválení
 
-Čtyři varianty dle TODO, ale „pouze Ponytail“ je dnešní stav. Navrhuji tedy tři varianty: dnešní stav;
-dnešní stav + Graphify (izolovaná kopie repa, `graphify install --project`, bez git hooků, bez semantic
-pass); dnešní stav bez Ponytailu (kontrola). Úlohy: navigace, oprava chyby, refaktoring, více-modulová
+Plný návrh 2×2 podle TODO: bez obou / jen Graphify / jen Ponytail (dnešní stav) / oba. Bez varianty
+„jen Graphify“ nejde oddělit vliv Graphify od jeho souhry s Ponytailem. Graphify vždy v izolované kopii
+repa (`graphify install --project`, bez git hooků, bez semantic pass). Úlohy: navigace, oprava chyby, refaktoring, více-modulová
 změna v kopii agent-lease. 3 opakování, stejný model, metriky ze `task_usage` (tokeny po druzích) a z
 Ponytail CSV, plus skryté testy. Rollback: smazat kopii, `uv tool uninstall graphifyy`.
-Odhad nákladů: 3 varianty × 4 úlohy × 3 opakování = 36 headless běhů, řádově jednotky hodin agentního času.
+Odhad nákladů: 4 varianty × 4 úlohy × 3 opakování = 48 headless běhů na jednoho agenta, řádově jednotky
+hodin agentního času. Nic z toho se nespouští bez Michalova schválení.
