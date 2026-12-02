@@ -41,7 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import fix_runner, jev, research_runner, workspace
+from . import catalog, fix_runner, jev, research_runner, tool_hints, workspace
 from ._bridge_commands import (
     _CALENDAR_RESET,
     _MODEL_FLAG,
@@ -166,8 +166,9 @@ class Bridge(BridgeFixMixin):
                  provider_probe_interval: float = 60, worker_identity: str | None = None,
                  interactive_grace: float = 300, read_only: bool | None = None,
                  use_cgroup: bool = False, max_runtime: float | None = None,
-                 requested_model: str | None = None) -> None:
+                 requested_model: str | None = None, tool_hints: bool = False) -> None:
         self.store, self.agent, self.command = store, agent, command
+        self.tool_hints = tool_hints   # fáze D: doporučené nástroje k zadání (AGENT_LEASE_TOOL_HINTS=1)
         self.requested_model = requested_model or None  # připnutý model; skutečný hlásí CLI
         # Read-only běh nic nemění, takže ho po limitu jde bezpečně spustit znovu.
         # Vlastní příkaz může zapisovat → po limitu needs_review (audit #535 bod 2c).
@@ -358,6 +359,8 @@ class Bridge(BridgeFixMixin):
         prompt = PROMPT_TEMPLATE.format(
             agent=self.agent, sender=delivery.sender, mid=mid, text=delivery.text
         )
+        if self.tool_hints:
+            prompt += self._tool_hints(delivery.text)
         if cp and heuristic_risk(f"{cp['step_done']}\n{cp['next_step']}") >= jev.RISK_THRESHOLD:
             cp = None  # podezřelý checkpoint se do zadání nevkládá (security review)
         if cp:
@@ -604,6 +607,16 @@ class Bridge(BridgeFixMixin):
                                 f"Task #{mid} selhal:\n{body}", error=body[:300])
         return True
 
+    def _tool_hints(self, text: str) -> str:
+        """Fáze D: krátký seznam zapnutých nástrojů k úkolu; chyba katalogu úkol nikdy nezastaví."""
+        try:
+            health = catalog._load_json(self.store.db_path.parent / catalog.HEALTH_FILE).get("ada") or {}
+            return tool_hints.prompt_block(tool_hints.recommend(
+                text, self.agent, health=health if self.agent == "claude-code" else {}))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[agent-lease-bridge] tool hints skipped: {exc}", file=sys.stderr)
+            return ""
+
     def _checkpoint_progress(self, mid: int):
         """Nový checkpoint úkolu = postup (B5). Starší checkpoint ani chyba čtení se nepočítají."""
         def stamp():
@@ -739,6 +752,7 @@ def main(argv: list[str] | None = None) -> int:
                     interactive_grace=args.interactive_grace,
                     use_cgroup=args.cgroup, max_runtime=args.max_runtime or None,
                     requested_model=args.model or None,
+                    tool_hints=os.environ.get("AGENT_LEASE_TOOL_HINTS", "") in ("1", "true", "yes"),
                     provider_probe=probe_codex_rate_limits if args.agent == "codex" else None)
     if args.once:
         bridge.step()
