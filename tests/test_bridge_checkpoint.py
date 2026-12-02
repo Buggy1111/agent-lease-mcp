@@ -92,3 +92,43 @@ def test_mcp_checkpoint_without_token_goes_through_the_bridge(tmp_path, monkeypa
     _scoped(monkeypatch, 3, handoff.path)
     assert server.checkpoint(3, step_done="TEST ONLY krok") == {"ok": True, "id": 3, "via": "bridge"}
     assert server.checkpoint(4, step_done="TEST ONLY cizí")["ok"] is False
+
+
+def test_reader_never_blocks_follows_or_overreads(tmp_path, monkeypatch):
+    """Review #82 P1: FIFO, symlink a soubor větší, než hlásil stat, se odmítnou bez blokování."""
+    import time
+    fifo = tmp_path / "checkpoint.json"
+    os.mkfifo(fifo)
+    started = time.monotonic()
+    assert bridge_scope.read_handoff(fifo, [None]) is None
+    assert time.monotonic() - started < 1
+    fifo.unlink()
+    target = tmp_path / "real.json"
+    target.write_text('{"step_done": "TEST ONLY"}')
+    (tmp_path / "checkpoint.json").symlink_to(target)
+    assert bridge_scope.read_handoff(tmp_path / "checkpoint.json", [None]) is None
+    (tmp_path / "checkpoint.json").unlink()
+    big = tmp_path / "checkpoint.json"
+    big.write_text('{"step_done": "' + "x" * 20_000 + '"}')
+    assert bridge_scope.read_handoff(big, [None]) is None
+    real_fstat = os.fstat
+    monkeypatch.setattr(bridge_scope.os, "fstat",   # soubor „narostl“ po fstat: čtení se zastaví na limitu
+                        lambda fd: os.stat_result((*real_fstat(fd)[:6], 2, *real_fstat(fd)[7:])))
+    assert bridge_scope.read_handoff(big, [None]) is None
+
+
+def test_fifo_in_place_of_the_handoff_does_not_stall_supervision(tmp_path, monkeypatch):
+    import time
+    store = Store(tmp_path / "room.db")
+    mid = store.send("michal", "codex", "TEST ONLY", kind="task")
+
+    def fake_run(template, prompt, **kw):
+        os.mkfifo(kw["extra_env"][bridge_scope.CHECKPOINT_ENV])
+        started = time.monotonic()
+        assert kw["on_tick"]() is True
+        assert time.monotonic() - started < 1   # dohled (lease, pauza, timeout) běží dál
+        return RunResult(False, "timed out after 1 s")
+
+    monkeypatch.setattr(br, "run_command", fake_run)
+    Bridge(store, "codex", "echo {prompt}", interactive_grace=0, after_message_id=0).step()
+    assert next(j for j in store.jobs("codex") if j["id"] == mid)["state"] == "needs_review"

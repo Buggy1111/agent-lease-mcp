@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -83,15 +84,36 @@ def handoff_checkpoint(message_id: int, step_done: str, next_step: str = "", evi
 
 
 def read_handoff(path: Path, seen: list) -> dict | None:
-    """Most: nový checkpoint ze souboru (podle mtime), jinak None. Vadný obsah se ignoruje."""
+    """Most: nový checkpoint ze souboru, jinak None. Otevře se jednou (bez symlinku, neblokující) a vše
+    se ověří na deskriptoru: obyčejný soubor, vlastník, velikost, nejvýš MAX bajtů (review #82)."""
     try:
-        st = path.lstat()
-        if st.st_mtime_ns == seen[0] or not path.is_file() or path.is_symlink() or st.st_size > MAX_CHECKPOINT_BYTES:
+        dfd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size > MAX_CHECKPOINT_BYTES
+                or (st.st_mtime_ns, st.st_ino) == seen[0]):
             return None
-        seen[0] = st.st_mtime_ns
-        data = json.loads(path.read_bytes())
+        chunks, size = [], 0
+        while size <= MAX_CHECKPOINT_BYTES:
+            chunk = os.read(fd, MAX_CHECKPOINT_BYTES + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if size > MAX_CHECKPOINT_BYTES:
+            return None
+        seen[0] = (st.st_mtime_ns, st.st_ino)
+        data = json.loads(b"".join(chunks))
     except (OSError, ValueError):
         return None
+    finally:
+        os.close(fd)
     fields = ("step_done", "next_step", "evidence")
     if not isinstance(data, dict) or not all(isinstance(data.get(k, ""), str) for k in fields):
         return None
