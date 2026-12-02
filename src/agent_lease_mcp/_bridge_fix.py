@@ -127,6 +127,7 @@ class BridgeFixMixin:
                                  idle_timeout=self.timeout if self.max_runtime else None,
                                  wrap=lambda argv, tmp: fix_runner.sandbox_argv(
                                      clone, argv, home=real_home, run_home=run_home, extra_rw=(tmp,),
+                                     env={**os.environ, **_bridge.bridge_task_env(mid)},
                                      ro_paths=_bridge.fix_ro_paths(), hide_abs=(str(self.store.db_path.parent),)))
         except BaseException:
             self._cleanup_blocked = True

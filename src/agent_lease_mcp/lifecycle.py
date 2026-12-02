@@ -22,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import jev
+from .bridge_scope import bridge_task as scoped_task
 from .briefing import prompt_update, session_briefing
 from .broker import open_store
 from .config import Settings, human_name
@@ -101,7 +102,7 @@ def context_main() -> int:
         payload = {}
 
     event = payload.get("hook_event_name") or payload.get("hookEventName") or "SessionStart"
-    bridge_task = os.environ.get("AGENT_LEASE_BRIDGE_TASK", "")
+    bridge_task = scoped_task()
     if bridge_task:   # headless běh mostu: cizí vzkazy a úkoly nečte, neodkvituje ani nepřevezme (2. 12.)
         _emit(event, f"[agent-lease] This is a background bridge run for task #{bridge_task} only. "
                      "Do not accept, answer or start other agent-lease tasks or messages; "

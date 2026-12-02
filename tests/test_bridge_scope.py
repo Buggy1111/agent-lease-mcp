@@ -66,3 +66,33 @@ def test_context_hook_in_a_bridge_run_touches_nothing(tmp_path, monkeypatch, cap
     assert "task #999 only" in out and "WAITING FOR YOUR ACKNOWLEDGEMENT" not in out and "TEST ONLY" not in out
     assert store.cursor("codex") == 0                                  # vzkazy zůstaly interaktivní relaci
     assert [m["id"] for m in store.undelivered("codex")] == [other]
+
+
+def test_stdio_child_without_the_variable_finds_it_in_its_ancestor(tmp_path):
+    """Jako MCP server pod Codexem: Codex mu proměnnou nepředá, předek (codex exec) ji má (review #76)."""
+    import subprocess
+    grandchild = "from agent_lease_mcp.bridge_scope import bridge_task; print(bridge_task() or '-')"
+    child = ("import subprocess, sys, os; "
+             f"r = subprocess.run([sys.executable, '-c', {grandchild!r}], env={{'PYTHONPATH': os.environ['PYTHONPATH']}}, "
+             "capture_output=True, text=True); print(r.stdout.strip())")
+    env = {"PYTHONPATH": str(__import__("agent_lease_mcp").__path__[0].rsplit("/", 1)[0]), "PATH": "/usr/bin:/bin"}
+    out = subprocess.run([sys.executable, "-c", child], check=False, env={**env, "AGENT_LEASE_BRIDGE_TASK": "2594"},
+                         capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() == "2594"
+    out = subprocess.run([sys.executable, "-c", child], check=False, env=env, capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() == "-"   # interaktivní relace bez předka s proměnnou
+
+
+def test_next_task_in_a_bridge_run_takes_nothing(server, tmp_path, monkeypatch):
+    store = Store(tmp_path / "room.db")
+    other = store.send("claude-code", "codex", "TEST ONLY other", kind="task")
+    monkeypatch.setenv("AGENT_LEASE_BRIDGE_TASK", "1")
+    assert server.next_task()["task"] is None
+    assert [m["id"] for m in store.awaiting_accept("codex")] == [other]   # pořád čeká na interaktivní relaci
+
+
+def test_fix_sandbox_keeps_the_task_marker(tmp_path):
+    from agent_lease_mcp import fix_runner
+    args = fix_runner.sandbox_argv(tmp_path, ["true"], home=tmp_path, env={"AGENT_LEASE_BRIDGE_TASK": "7"})
+    i = args.index("AGENT_LEASE_BRIDGE_TASK")
+    assert args[i - 1] == "--setenv" and args[i + 1] == "7"

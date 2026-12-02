@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import bridge_scope
 from .cgroup import CgroupWatchdog, CommandCgroup
 
 # `{prompt}` se nahradí jedním argumentem (bez shellu → žádná injekce přes text zprávy).
@@ -334,7 +335,7 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
                      usage=usage, returncode=proc.returncode)
 
 
-BRIDGE_TASK_ENV = "AGENT_LEASE_BRIDGE_TASK"
+BRIDGE_TASK_ENV = bridge_scope.ENV
 
 
 def bridge_task_env(mid: int) -> dict:
