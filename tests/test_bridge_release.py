@@ -56,3 +56,30 @@ def test_bridge_releases_run_leases_after_a_confirmed_end(tmp_path, monkeypatch)
     monkeypatch.setattr(br, "run_command", leaky_run)
     Bridge(store, "codex", "echo {prompt}", interactive_grace=0, after_message_id=0).step()
     assert store.holder_of(target) is not None
+
+
+def test_lease_shared_with_another_session_is_not_released_by_the_bridge(tmp_path):
+    """Review #83 P1: interaktivní relace téhož agenta sáhne na nájem běhu → most ho nevrátí."""
+    store = Store(tmp_path / "room.db")
+    target = str(tmp_path / "run.sh")
+    store.edit_gate(target, "codex", purpose="auto (running script)", session="bridge-run-42")
+    store.edit_gate(target, "codex", purpose="auto (running script)", session="s-human")
+    assert store.release_bridge_run("codex", 42) == []
+    assert store.holder_of(target) is not None
+    other = str(tmp_path / "edit.py")   # i u editačního nájmu
+    store.edit_gate(other, "codex", session="bridge-run-43")
+    store.edit_gate(other, "codex", session="s-human")
+    assert store.release_bridge_run("codex", 43) == [] and store.holder_of(other) is not None
+    own = str(tmp_path / "own.sh")   # tentýž běh znovu: nájem dál patří jemu
+    store.edit_gate(own, "codex", purpose="auto (running script)", session="bridge-run-44")
+    store.edit_gate(own, "codex", purpose="auto (running script)", session="bridge-run-44")
+    assert store.release_bridge_run("codex", 44) == [str((tmp_path / "own.sh").resolve())]
+
+
+def test_second_bridge_run_on_the_same_path_shares_the_lease(tmp_path):
+    store = Store(tmp_path / "room.db")
+    target = str(tmp_path / "run.sh")
+    store.edit_gate(target, "codex", purpose="auto (running script)", session="bridge-run-42")
+    store.edit_gate(target, "codex", purpose="auto (running script)", session="bridge-run-43")
+    assert store.release_bridge_run("codex", 42) == [] and store.release_bridge_run("codex", 43) == []
+    assert store.holder_of(target) is not None   # sdílený nájem vyprší sám (TTL)

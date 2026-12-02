@@ -126,6 +126,13 @@ class ClaimsMixin:
                     (SHARED_SESSION, agent, AUTO_EDIT, *[c.path for c in covering],
                      session, SHARED_SESSION),
                 )
+                # Review #83: nájem běhu mostu, na který sáhne jiná session téhož agenta, už běhu nepatří;
+                # most by jinak vrátil nájem, na který spoléhá interaktivní relace.
+                con.execute(
+                    f"UPDATE claims SET session=? WHERE agent=? AND path IN ({marks}) "
+                    "AND session LIKE 'bridge-run-%' AND session IS NOT ?",
+                    (SHARED_SESSION, agent, *[c.path for c in covering], session),
+                )
                 if purpose != AUTO_EDIT:
                     # Upravený a pak spuštěný skript: Stop už ho nesmí vrátit jako pouhou editaci.
                     con.execute("UPDATE claims SET purpose=? WHERE path=? AND agent=? AND purpose=?",
