@@ -509,6 +509,8 @@ class Bridge(BridgeFixMixin):
                 # Even an unexpected exception cannot prove the command is gone.
                 self._cleanup_blocked = True
                 raise
+            if not result.cleanup_failed:   # procesy běhu jsou pryč: jeho automatické nájmy vrátit (2. 12.)
+                self.store.release_bridge_run(self.agent, mid)
             if research_env is not None and not result.cleanup_failed:
                 try:  # jen po potvrzeném konci procesu: obnovené přihlášení zpět, adresář pryč
                     research_runner.finish(research_env, self.agent, Path.home())

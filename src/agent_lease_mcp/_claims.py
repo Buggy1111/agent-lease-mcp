@@ -126,13 +126,22 @@ class ClaimsMixin:
                     (SHARED_SESSION, agent, AUTO_EDIT, *[c.path for c in covering],
                      session, SHARED_SESSION),
                 )
+                # Review #83: nájem běhu mostu, na který sáhne jiná session téhož agenta, už běhu nepatří;
+                # most by jinak vrátil nájem, na který spoléhá interaktivní relace.
+                con.execute(
+                    f"UPDATE claims SET session=? WHERE agent=? AND path IN ({marks}) "
+                    "AND session LIKE 'bridge-run-%' AND session IS NOT ?",
+                    (SHARED_SESSION, agent, *[c.path for c in covering], session),
+                )
                 if purpose != AUTO_EDIT:
                     # Upravený a pak spuštěný skript: Stop už ho nesmí vrátit jako pouhou editaci.
                     con.execute("UPDATE claims SET purpose=? WHERE path=? AND agent=? AND purpose=?",
                                 (purpose[:500], target, agent, AUTO_EDIT))
             else:
                 self._upsert_claim(con, target, agent, purpose[:500], now, ttl,
-                                   session if purpose == AUTO_EDIT else None)
+                                   # běh mostu: i nájem běžícího skriptu nese session, most ho po běhu vrátí
+                                   session if purpose == AUTO_EDIT or (session or "").startswith("bridge-run-")
+                                   else None)
         return None
 
     @staticmethod
@@ -216,6 +225,16 @@ class ClaimsMixin:
             params = (agent, AUTO_EDIT, *([session] if session else []))
             rows = con.execute(f"SELECT path FROM claims WHERE {where}", params).fetchall()
             con.execute(f"DELETE FROM claims WHERE {where}", params)
+            for r in rows:
+                self._record(con, agent, "release", r["path"])
+        return [r["path"] for r in rows]
+
+    def release_bridge_run(self, agent: str, task: int) -> list[str]:
+        """Most po potvrzeném konci běhu vrátí všechny nájmy, které si běh úkolu `task` vzal (i běžící skript)."""
+        session = f"bridge-run-{int(task)}"
+        with self._connect() as con:
+            rows = con.execute("SELECT path FROM claims WHERE agent = ? AND session = ?", (agent, session)).fetchall()
+            con.execute("DELETE FROM claims WHERE agent = ? AND session = ?", (agent, session))
             for r in rows:
                 self._record(con, agent, "release", r["path"])
         return [r["path"] for r in rows]
