@@ -298,7 +298,9 @@ Smí měnit: ${m.fix.allowed.length ? m.fix.allowed.join(", ") : "celé repo"}`;
 ${scope}
 
 Proč ji povolit? (zaznamená se)`);
-        if (reason) post("/api/approve-fix", {id: m.id, to: m.recipient, reason});
+        if (reason === "") alert("Bez důvodu povolit nejde. Klikni znovu a napiš krátký důvod.");
+        else if (reason) post("/api/approve-fix", {id: m.id, to: m.recipient, reason})
+          .then(ok => { if (ok) alert(`Povoleno. Úkol #${m.id} se spustí během pár sekund; průběh uvidíš v Provozu.`); });
       });
     }
     if (m.state === "needs_review" && (m.last_error || "").startsWith("checkpoint:")) {
@@ -447,13 +449,13 @@ function renderRoom(r) {
   renderingRoom = true;
   (r.messages || []).forEach(m => renderMessage(m));
   renderingRoom = false;
-  if (currentView === "ops") renderOpsTasks();   // stav úkolu se změní hned s událostí, bez čekání na obnovu
   renderPause(r.paused);
   const board = {};
   (r.board || []).forEach(b => { board[b.agent] = b; });
   const peers = (r.peers || []).filter(p => !String(p.agent).startsWith("untrusted-"));
   (r.board || []).forEach(b => { if (!peers.some(p => p.agent === b.agent)) peers.push({agent: b.agent, active: false, status: b.status}); });
   latestPeers = peers;
+  if (currentView === "ops") renderOpsTasks();   // stav úkolu i hlášení mostu hned s událostí, bez čekání na obnovu
   const coreAgent = p => ["claude-code", "codex"].includes(p.agent);
   const online = peers.filter(p => p.active || coreAgent(p)), offline = peers.filter(p => !p.active && !coreAgent(p));
   document.getElementById("agentCount").textContent = peers.length;

@@ -64,6 +64,7 @@ from ._bridge_commands import (
     parse_retry_after,
     run_command,
     run_openrouter,
+    run_status,
     with_model,
 )
 from ._bridge_fix import BridgeFixMixin, fix_ro_paths
@@ -372,6 +373,7 @@ class Bridge(BridgeFixMixin):
                        "rely on it.")
         renewed = [float("-inf")]   # -inf: první tick prodlouží hned i na čerstvém bootu
         checked = [float("-inf")]
+        began, activity = time.monotonic(), []   # activity plní běžící příkaz (výstup, CPU, checkpoint)
 
         def tick() -> bool:
             """
@@ -385,13 +387,15 @@ class Bridge(BridgeFixMixin):
                 # extend_lease odmítne prošlý lease, zrušení i nouzové zastavení
                 if not self.store.extend_lease(mid, self.agent, token, self.lease_seconds):
                     return False
-                self.store.heartbeat(self.worker_identity)
+                self.store.heartbeat(self.worker_identity, status=run_status(self.agent, mid, began, activity, now))
             # kontrola vlastnictví a pauzy nezávisle na prodlužování (#550/1)
             if now - checked[0] > 2.0:
                 checked[0] = now
                 if not self.store.holds(mid, self.agent, token):
                     return False
             return True
+
+        tick.activity = activity   # i pro zápisový běh opravy (_bridge_fix)
 
         # povinná kontrola PŘED spuštěním: propadlý lease = nic nespouštět
         if not tick():
@@ -490,7 +494,8 @@ class Bridge(BridgeFixMixin):
                                      use_cgroup=self.use_cgroup,
                                      on_cgroup_created=self._run_fence.record_cgroup,
                                      idle_timeout=self.timeout if self.max_runtime else None,
-                                     progress=self._checkpoint_progress(mid), wrap=wrap)
+                                     progress=self._checkpoint_progress(mid), wrap=wrap,
+                                     activity=activity)
             except BaseException:
                 # Even an unexpected exception cannot prove the command is gone.
                 self._cleanup_blocked = True
