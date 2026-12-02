@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,18 +131,20 @@ def test_shared_activity_follows_output_and_progress_without_idle_limit(tmp_path
 
 
 def test_bridge_reports_run_progress_in_its_status(tmp_path, monkeypatch):
+    """Řízené hodiny jen v modulu bridge (review #70): bez skutečného čekání a vypršení nájmu."""
     store = Store(tmp_path / "room.db")
     mid = store.send("michal", "codex", "long task", kind="task")
+    clock = [1000.0]
+    monkeypatch.setattr(br, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time, sleep=time.sleep))
     statuses = []
 
     def fake_run(template, prompt, **kw):
-        kw["activity"][:] = [time.monotonic() - 3]
-        time.sleep(0.4)   # > lease_seconds / 3 → další tick prodlouží nájem a ohlásí stav
+        kw["activity"][:] = [clock[0] + 38]
+        clock[0] += 41   # > lease_seconds / 3 (120 / 3) → tick prodlouží nájem a ohlásí stav
         assert kw["on_tick"]() is True
         statuses.extend(p["status"] for p in store.peers() if p["agent"] == "codex-bridge")
         return RunResult(True, "ok")
 
     monkeypatch.setattr(br, "run_command", fake_run)
-    Bridge(store, "codex", "echo {prompt}", lease_seconds=1, interactive_grace=0, after_message_id=0).step()
-    assert len(statuses) == 1
-    assert statuses[0].startswith(f"bridge: codex task #{mid}, running 0 s, last activity ")
+    Bridge(store, "codex", "echo {prompt}", interactive_grace=0, after_message_id=0).step()
+    assert statuses == [f"bridge: codex task #{mid}, running 41 s, last activity 3 s ago"]
