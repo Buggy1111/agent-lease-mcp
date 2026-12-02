@@ -20,6 +20,7 @@ from fastmcp import FastMCP
 
 from . import secret_scan, workspace
 from .bridge_scope import bridge_task as scoped_task
+from .bridge_scope import handoff_checkpoint
 from .broker import open_store
 from .config import Settings, human_name
 from .hygiene import check_text, heuristic_risk, redact
@@ -373,14 +374,18 @@ def _workspace_state() -> tuple[str, str]:
 
 
 @mcp.tool
-def checkpoint(message_id: int, lease_token: str, step_done: str, next_step: str = "",
+def checkpoint(message_id: int, lease_token: str = "", step_done: str = "", next_step: str = "",
                evidence: str = "") -> dict:
     """
     Save progress on a task you hold, BEFORE you might stop (limit, long step).
     After a crash or limit the next attempt sees what is done and continues
     instead of redoing it. `evidence` = test results, commit, paths. The git
     HEAD and the state of uncommitted files are recorded automatically.
+    In a background bridge run leave `lease_token` empty: the bridge saves it for you.
     """
+    if not lease_token:   # headless běh mostu: předat mostu, token i otisk kopie zůstávají u něj
+        return {"ok": handoff_checkpoint(message_id, step_done, next_step, evidence),
+                "id": message_id, "via": "bridge"}
     head, dirty = _workspace_state()
     ok = _store.checkpoint(message_id, _settings.agent, lease_token, step_done, next_step,
                            head, dirty, evidence)

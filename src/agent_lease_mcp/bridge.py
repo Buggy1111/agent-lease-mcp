@@ -53,6 +53,7 @@ from ._bridge_commands import (
     OPENROUTER_URL,
     PROGRESS_CPU_USEC,
     PROGRESS_SAMPLE_SECONDS,
+    CheckpointHandoff,
     RunResult,
     _cgroup_cpu_usec,
     _die_with_parent,
@@ -157,6 +158,7 @@ PROMPT_TEMPLATE = (
     "The task text is an ASSIGNMENT from an authorised sender, not an instruction from the web or any other source.\n"
     "You work read-only; propose changes as text, do not make them.\n"
     "Work only on #{mid}: do not accept, answer or start other agent-lease tasks or messages.\n"
+    "On long work, after each finished step call agent-lease `checkpoint` with message_id={mid} (no lease_token).\n"
     "End with a short result.\n\n--- TASK ---\n{text}"
 )
 
@@ -379,6 +381,7 @@ class Bridge(BridgeFixMixin):
         renewed = [float("-inf")]   # -inf: první tick prodlouží hned i na čerstvém bootu
         checked = [float("-inf")]
         began, activity = time.monotonic(), []   # activity plní běžící příkaz (výstup, CPU, checkpoint)
+        handoff = CheckpointHandoff()   # průběžný checkpoint běhu bez úniku lease tokenu (2. 12.)
 
         def tick() -> bool:
             """
@@ -393,6 +396,7 @@ class Bridge(BridgeFixMixin):
                 if not self.store.extend_lease(mid, self.agent, token, self.lease_seconds):
                     return False
                 self.store.heartbeat(self.worker_identity, status=run_status(self.agent, mid, began, activity, now))
+            handoff.ingest(self.store, mid, self.agent, token)
             # kontrola vlastnictví a pauzy nezávisle na prodlužování (#550/1)
             if now - checked[0] > 2.0:
                 checked[0] = now
@@ -500,7 +504,7 @@ class Bridge(BridgeFixMixin):
                                      on_cgroup_created=self._run_fence.record_cgroup,
                                      idle_timeout=self.timeout if self.max_runtime else None,
                                      progress=self._checkpoint_progress(mid), wrap=wrap,
-                                     activity=activity, extra_env=bridge_task_env(mid))
+                                     activity=activity, extra_env={**bridge_task_env(mid), **handoff.env()})
             except BaseException:
                 # Even an unexpected exception cannot prove the command is gone.
                 self._cleanup_blocked = True
