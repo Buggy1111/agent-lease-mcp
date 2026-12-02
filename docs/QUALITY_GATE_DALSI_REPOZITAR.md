@@ -24,12 +24,14 @@ enabled = true                 # false = repo se z B7 odhlásí
 command = ["pnpm", "test"]
 [checks.lint]
 command = ["pnpm", "lint"]
+[checks.typecheck]
+command = ["pnpm", "typecheck"]
 [checks.build]
 command = ["pnpm", "build"]
 ```
 
 Povolené kontroly jsou `tests`, `lint`, `typecheck`, `build` a `coverage`. Povinné jsou tests, lint, build
-a security. Security a CRAP si projekt nastavit nemůže. Příkazy jako `npx`, `bunx`, `npm exec` nebo
+a security, u TypeScriptu navíc `typecheck`; bez něj vyjde SETUP REQUIRED. Security a CRAP si projekt nastavit nemůže. Příkazy jako `npx`, `bunx`, `npm exec` nebo
 `pnpm dlx` jsou zakázané, protože by stahovaly balíčky. Soubor je chráněná cesta: jeho změna vyžaduje
 lidské schválení.
 
