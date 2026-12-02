@@ -1,6 +1,8 @@
 # Agent Lease MCP – TODO
 
 Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám).
+**Aktualizace 2. 12. 2026:** body 5 a 11 doplněny níže; průběh nasazení webu v
+[záznamu](docs/WEB_DEPLOY_RECORD_2026-11-26.md).
 ✅ hotovo · 🟡 z větší části · ⬜ otevřené
 
 - ✅ 1. **Společná místnost** — Ada, Nox i workery vidí ostatní, stav a aktivitu.
@@ -13,6 +15,8 @@ Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám)
 - 🟡 5. **Automatické spuštění práce** — ✅ naostro: převezme, potvrdí, spustí
   `codex exec` read-only a vrátí čistou odpověď (opraveno: dřív celý přepis běhu).
   Zbývá: zápisový režim (se schválením) a průběžné hlášení dlouhé práce.
+  — 2. 12.: zápisový režim běží jako úkol opravy se schválením ve webu (C1, ostře #2458);
+  průběžné hlášení implementováno (#70), v mostech platí po jejich restartu.
 - 🟡 6. **Hlídání limitů agentů** — týdenní limit Claude, typovaný stav Codexu,
   oddělení interaktivní session od workeru, žádné 15minutové retry bouře.
 - ✅ 7. **Pokračování po obnovení limitů** — naostro 20. 10. (#300): během limitu
@@ -25,6 +29,7 @@ Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám)
 - ✅ 10. **Obnova po pádu agenta** — stav úkolu se drží, `needs_review`, žádné dvojí provedení.
 - 🟡 11. **Bridge pro skutečné AI agenty** — ✅ `codex exec` naostro (3 úkoly);
   `claude -p` čeká na konec limitu Ady; OpenRouter jen v testech.
+  — 28. 11.: `claude -p` naostro doběhl (#2142) po navýšení paměti WSL.
 - ✅ 12. **Automatické testování výsledků** — plná sada pytest + ruff, CI na 3.11–3.13.
 - ✅ 13. **Vzájemné kontroly Ada ↔ Nox** — 20.–21. 10. běžely bez Michala:
   Nox našel 6 nálezů (2 BLOCKER: dvojí provedení úkolu, souběh migrace), Ada 3
@@ -87,8 +92,8 @@ vyžaduje vlastní výslovný souhlas; publikace na `main` ji neprovádí.
 - [x] Doplnit standardní `LICENSE` (MIT), sjednotit metadata na SPDX `license = "MIT"` + `license-files = ["LICENSE"]`, odstranit zastaralý MIT classifier. Autorský údaj použít podle aktuálního `pyproject.toml`: **Michal Buggy**.
 - [x] **Jméno dle rozhodnutí vlastníka:** sjednoceno na `Michal Buggy` v `LICENSE` a metadatech balíčku; jde o autorské označení zvolené vlastníkem, ne ověření právní identity.
 - [ ] **Právní původ:** ověřit práva ke všem převzatým částem, externím příspěvkům a případnému AI-generovanému kódu; není-li vlastnictví úplné, upravit notice nebo vyžádat oprávnění. Přidání MIT textu samo o sobě práva k cizímu kódu nezajišťuje.
-- [ ] Audit externích závislostí a případného převzatého/vendorovaného kódu; podle potřeby `THIRD_PARTY_NOTICES` a odpovídající licence, žádné kopírování licencovaného kódu bez kontroly kompatibility. Postup viz [OPEN_SOURCE_COMPLIANCE.md](docs/OPEN_SOURCE_COMPLIANCE.md).
-- [ ] Ověřit build wheel/sdist v izolovaném prostředí, že licence je obsažena v distribuci, PyPI metadata ukazují MIT, a GitHub ji rozpoznává. Nevydávat novou verzi PyPI ani měnit dosavadní publikovaná artefakta bez schválení.
+- [x] Audit externích závislostí a případného převzatého/vendorovaného kódu; podle potřeby `THIRD_PARTY_NOTICES` a odpovídající licence, žádné kopírování licencovaného kódu bez kontroly kompatibility. Postup viz [OPEN_SOURCE_COMPLIANCE.md](docs/OPEN_SOURCE_COMPLIANCE.md).
+- [x] (2. 12., [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md), review #72; GitHub/PyPI až při vydání) Ověřit build wheel/sdist v izolovaném prostředí, že licence je obsažena v distribuci, PyPI metadata ukazují MIT, a GitHub ji rozpoznává. Nevydávat novou verzi PyPI ani měnit dosavadní publikovaná artefakta bez schválení.
 - [ ] Pokud bude chtít vlastník v budoucnu jiný obchodní model, samostatně posoudit dual-licensing / změnu licence nových verzí. Již udělená oprávnění pro vydané verze nelze jednostranně odvolat.
 
 ### Požadované automatické fungování napříč projekty (akceptační specifikace B)
@@ -132,7 +137,8 @@ vyžaduje vlastní výslovný souhlas; publikace na `main` ji neprovádí.
 
 - [x] **Ada + Nox: read-only inventura skutečných schopností** — u každého agenta zjistit dostupné skills, MCP servery, vestavěné nástroje, hooky a jejich konfiguraci; ověřit rozdíl mezi nainstalováno / aktivní / skutečně funkční. Zohlednit různé profily, projektové a globální nastavení. Nezapisovat tokeny, klíče ani soukromý obsah konfigurací do repozitáře. — ✅ 19. 11.: `docs/research/2026-11-19-d-capabilities-ada.md`, `docs/research/2026-11-19-d-capabilities-nox.md` (review #33)
 - [x] **Posoudit společný katalog schopností Agent Lease** — pro každou položku evidovat název, typ, kterému agentovi patří, účel, omezení, zdroj zjištění, čas posledního ověření a stav dostupnosti. Rozlišit sdílený přehled od skutečného zpřístupnění nástroje: skill nebo MCP dostupný Adě nelze automaticky považovat za dostupný Noxovi. Nejprve prověřit a využít existující mechanismy, nevytvářet duplicitní katalog. — ✅ posouzeno 19. 11.: bez nového systému, rozšíření D8 jen po schválení (`docs/research/2026-11-19-d-capabilities-ada.md` § 3)
-- [ ] **Výběr pro konkrétní úkol** — při přijetí úkolu nabídnout agentovi krátký, relevantní seznam vhodných skillů/MCP/nástrojů včetně důvodu a předpokladů použití; nezahlcovat kontext celým inventářem ani nutit zbytečná volání. Pokud vhodný nástroj není dostupný, přiznat to, použít schválenou alternativu nebo požádat o rozhodnutí.
+- [ ] ◐ **Výběr pro konkrétní úkol** — 2. 12.: implementováno ve výchozím stavu vypnuté
+  ([popis](docs/PHASE_D_TOOL_HINTS.md), review #71); zapnutí a pilot čekají na Michala. — při přijetí úkolu nabídnout agentovi krátký, relevantní seznam vhodných skillů/MCP/nástrojů včetně důvodu a předpokladů použití; nezahlcovat kontext celým inventářem ani nutit zbytečná volání. Pokud vhodný nástroj není dostupný, přiznat to, použít schválenou alternativu nebo požádat o rozhodnutí.
 - [ ] **Aktualizace a bezpečnost** — ověřovat změny po startu relace či změně konfigurace a před použitím citlivého nástroje; nedůvěřovat zastaralému záznamu. Samotné doporučení nesmí instalovat skills, spouštět nové MCP servery, měnit oprávnění ani obcházet schvalování, izolaci a Quality Gate.
 - [ ] **Akceptace v rámci fáze D Agent Lease** — na úlohách pro Adu samotnou, Noxe samotného a oba společně doložit: správný výběr vhodného nástroje, odmítnutí nedostupného nástroje, změnu dostupnosti mezi relacemi, žádný únik citlivých údajů a srovnání režie (tokeny/čas) proti stavu bez doporučení. Ada navrhne, Nox nezávisle zkontroluje (nebo naopak); Michal schvaluje jakékoli implementační či konfigurační změny. Dokumentační úkol sám o sobě nepovoluje nasazení.
 

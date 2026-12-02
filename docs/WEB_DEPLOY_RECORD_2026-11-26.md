@@ -122,3 +122,35 @@ Nasazeno restartem webu (`runtime-08715f2`; proti `3a5b457` jen `webui.py`, `sto
   přes `memory_version` v SSE (~0,7 s). Full 1084 PASS. Nasazeno restartem webu (`runtime-2db3656`).
 - Deploy skript je nově trvale v `~/.local/share/agent-lease/deploy-web.sh` (scratchpad v /tmp smazal restart WSL).
 - WSL dostal 12 GB RAM + 6 GB swap (`C:\Users\micha\.wslconfig`); Ada na pozadí (#2142) potom doběhla napoprvé.
+
+## 1. 12. – Další kolo = úkol opravy (#65), Katalog živě (#66), Povolit zápis (#67)
+
+- `984c0f2` (#65, Nox approved + security PASS po 1 kole): „Povolit další kolo“ u eskalovaného review založí úkol
+  opravy (nebo další kolo smyčky), odesílatel = reviewer; při chybě se povolení vrátí a web řekne proč.
+  Nasazeno restartem webu (`runtime-984c0f2`). Broker běží dál, takže záložní `_round_sender` ve verdiktové
+  smyčce platí až po jeho restartu.
+- `1c44208` (#66, Nox approved + security PASS po 1 kole): Katalog čte živé nastavení Ady a Noxe (MCP, pluginy,
+  skills; jen názvy), `agent-lease catalog-check` ověří připojení přes `systemd-run` mimo cgroup webu (~50 s).
+- `61297cc` + `ea91506` (#67, Nox autor, Ada approved + security PASS): úkol čekající na povolení zápisu nemá
+  matoucí „Zkusit znovu“; Node regrese tlačítek běží v pytest/CI.
+
+## 1.–2. 12. – Max 800 řádků na soubor (#68, #69)
+
+- `bd29798` (#68, Nox approved + security PASS): `webui.py` rozdělen do `web_data`, `web_session`, `web_support`,
+  `web_events`, `web_launch`; `app.js`/`app.css` do `web/js/01–09` a `web/css/01–03`. Stránka bajtově shodná.
+- `bbb3f95` (#69, Nox autor úkolu opravy #2458, Ada approved + security PASS): `bridge.py` a `_deliveries.py`
+  rozděleny (`_bridge_commands`, `_bridge_fix`, `_delivery_checkpoints`, `_delivery_quarantine`), test hlídá ≤ 800
+  řádků u každého souboru v `src/`. Most hlásil selhání jen proto, že stavěl na starém základu bez rozděleného webu;
+  po sloučení s main 1171 PASS. První Michalovo povolení #2458 se tiše neuložilo (žádný záznam v auditu); druhé
+  po novém přihlášení prošlo.
+
+## 2. 12. – Průběžné hlášení (#70) a výběr nástrojů (#71)
+
+- `61c4a86` (#70, Nox approved + security PASS po 1 kole): most při prodloužení nájmu (~40 s) hlásí dobu běhu
+  a poslední aktivitu (výstup, CPU, checkpoint), Provoz to u běžícího úkolu ukáže česky. „Povolit zápis jednou“
+  potvrdí úspěch a s prázdným důvodem nic neodešle.
+- `60dd503` (#71, Nox approved + security PASS): fáze D, doporučené nástroje v zadání (`AGENT_LEASE_TOOL_HINTS=1`,
+  ve výchozím stavu vypnuto), pilot `agent-lease tool-hints`. Full 1180 PASS. Nasazeno restartem webu
+  (`runtime-60dd503`).
+- **Mosty a broker běží dál na `runtime-2db3656`.** Hlášení průběhu, rozdělený kód mostu a výběr nástrojů se v nich
+  projeví až po jejich restartu, který čeká na Michalův souhlas.
