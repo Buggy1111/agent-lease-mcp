@@ -31,7 +31,7 @@
 ## Open checks (not yet verified)
 
 - [ ] Confirm rights to all code and existing external contributions, if any.
-- [x] Audit Python dependency licenses using pinned resolved versions and inspect any vendored artifacts. — 2. 12. 2026: 23 runtime packages, all permissive (MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 for unmodified certifi); no vendored code or external web assets. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+- [x] Audit Python dependency licenses using pinned resolved versions and inspect any vendored artifacts. — 2. 12. 2026: full runtime closure incl. extras, 68 distributions on CPython 3.13 / Linux x86_64; no GPL/AGPL, all permissive except certifi (MPL-2.0, unmodified, not redistributed); no vendored code or external web assets. Rights to the bundled portraits still need the owner's confirmation. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 - [x] Build and inspect distributions in an isolated copy. — 2. 12. 2026, `uv build` from a clean `git archive` of bbb3f95: wheel has `License-Expression: MIT`, `License-File: LICENSE` and `dist-info/licenses/LICENSE`; sdist contains `LICENSE`. GitHub/PyPI recognition is checked only at the next release (no automatic publish).
 - [ ] Maintain notices and contributor workflow if new third-party source is adopted.
 
