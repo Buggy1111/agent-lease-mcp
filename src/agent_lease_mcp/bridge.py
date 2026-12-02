@@ -42,6 +42,31 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import fix_runner, jev, research_runner, workspace
+from ._bridge_commands import (
+    _CALENDAR_RESET,
+    _MODEL_FLAG,
+    _MONTHS,
+    _PRCTL,
+    _RATE_LIMIT,
+    _RESET,
+    DEFAULT_COMMANDS,
+    OPENROUTER_URL,
+    PROGRESS_CPU_USEC,
+    PROGRESS_SAMPLE_SECONDS,
+    RunResult,
+    _cgroup_cpu_usec,
+    _die_with_parent,
+    _int,
+    _kill_group,
+    _resolve_prctl,
+    _run,
+    extract_usage,
+    parse_retry_after,
+    run_command,
+    run_openrouter,
+    with_model,
+)
+from ._bridge_fix import BridgeFixMixin, fix_ro_paths
 from .broker import database_busy, open_store
 from .cgroup import CgroupWatchdog, CommandCgroup
 from .config import Settings
@@ -54,31 +79,76 @@ from .run_fence import RunFence
 from .states import CHECKPOINT_HOLD
 from .store import BRIDGE_ACCEPT_NOTE, Store
 
-# `{prompt}` se nahradí jedním argumentem (bez shellu → žádná injekce přes text zprávy).
-DEFAULT_COMMANDS = {
-    # `{last_message}`: Codex zapíše jen svou finální odpověď do souboru. Bez toho
-    # by výsledek byl celý přepis běhu (výpisy nástrojů, hooky, tokeny) oříznutý
-    # na konec — odpověď zahrabaná v šumu (živý test 20. 10., task #288).
-    # C3a: `--json` / `--output-format json` hlásí spotřebu tokenů a skutečný model.
-    "codex": "codex exec --sandbox read-only --skip-git-repo-check --json "
-             "--output-last-message {last_message} {prompt}",
-    "claude-code": "claude -p {prompt} --output-format json --permission-mode plan",
-}
-# Kam vložit připnutý model (C3a). Bez něj běží výchozí model účtu, který se mění
-# s nastavením člověka (11. 11. přepnutí na jiný model změnilo i bezobslužné běhy).
-_MODEL_FLAG = {"codex": "-m", "claude-code": "--model"}
-_RATE_LIMIT = re.compile(
-    r"rate.?limit|usage limit|weekly limit|too many requests|\b429\b|quota", re.IGNORECASE,
-)
-_RESET = re.compile(r"(?:in|after)\s+(\d+)\s*(second|sec|s|minute|min|m|hour|h)", re.IGNORECASE)
-_CALENDAR_RESET = re.compile(
-    r"\bresets\s+([A-Z][a-z]{2})\s+(\d{1,2}),\s*(\d{1,2})"
-    r"(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)", re.IGNORECASE,
-)
-_MONTHS = {name: number for number, name in enumerate(
-    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
-    1,
-)}
+# Compatibility exports remain available from the original module.
+__all__ = [
+    "BRIDGE_ACCEPT_NOTE",
+    "CHECKPOINT_HOLD",
+    "DEFAULT_COMMANDS",
+    "OPENROUTER_URL",
+    "PROGRESS_CPU_USEC",
+    "PROGRESS_SAMPLE_SECONDS",
+    "PROMPT_TEMPLATE",
+    "_CALENDAR_RESET",
+    "_MODEL_FLAG",
+    "_MONTHS",
+    "_PRCTL",
+    "_RATE_LIMIT",
+    "_RESET",
+    "Bridge",
+    "CgroupWatchdog",
+    "CommandCgroup",
+    "DeliveryState",
+    "Path",
+    "RunFence",
+    "RunResult",
+    "Settings",
+    "Store",
+    "ZoneInfo",
+    "ZoneInfoNotFoundError",
+    "_cgroup_cpu_usec",
+    "_die_with_parent",
+    "_int",
+    "_kill_group",
+    "_resolve_prctl",
+    "_run",
+    "argparse",
+    "database_busy",
+    "dataclass",
+    "dataclasses",
+    "datetime",
+    "extract_usage",
+    "fix_ro_paths",
+    "fix_runner",
+    "heuristic_risk",
+    "jev",
+    "json",
+    "launch_gate",
+    "main",
+    "nullcontext",
+    "open_store",
+    "os",
+    "parse_retry_after",
+    "probe_codex_rate_limits",
+    "re",
+    "redact",
+    "research_runner",
+    "run_command",
+    "run_openrouter",
+    "screen_risk",
+    "select",
+    "shlex",
+    "signal",
+    "sqlite3",
+    "subprocess",
+    "sys",
+    "tempfile",
+    "threading",
+    "time",
+    "urllib",
+    "uuid",
+    "with_model",
+    "workspace",
+]
 
 PROMPT_TEMPLATE = (
     "You are `{agent}` and you are doing a task assigned through agent-lease by `{sender}` (#{mid}).\n"
@@ -88,442 +158,7 @@ PROMPT_TEMPLATE = (
 )
 
 
-@dataclass
-class RunResult:
-    ok: bool
-    output: str
-    rate_limited: bool = False
-    retry_after: float | None = None
-    # Běh zastaven, protože worker přišel o lease (vypršel, zrušen): výsledek
-    # se nesmí ohlásit ani potvrdit (Nox, audit #535 bod 2b/2d).
-    aborted: bool = False
-    # Ukončení skupiny procesů se nepodařilo potvrdit → nikdy nehlásit „hotovo“.
-    cleanup_failed: bool = False
-    # C3a: spotřeba, jak ji hlásí klient; None = klient nic strojově čitelného nevrátil.
-    usage: dict | None = None
-    # Only a normally completed command has an exit status: setup/timeout is not a failing test.
-    returncode: int | None = None
-
-
-def parse_retry_after(text: str, *, now: float | None = None) -> float | None:
-    m = _RESET.search(text)
-    if m:
-        n = int(m.group(1))
-        unit = m.group(2).lower()
-        return n * (3600 if unit.startswith("h") else 60 if unit.startswith("m") else 1)
-    calendar = _CALENDAR_RESET.search(text)
-    if not calendar:
-        return None
-    month_name, day, hour, minute, meridiem, zone_name = calendar.groups()
-    try:
-        zone = ZoneInfo(zone_name)
-        current = datetime.fromtimestamp(time.time() if now is None else now, zone)
-        hour_value = int(hour) % 12 + (12 if meridiem.lower() == "pm" else 0)
-        candidate = datetime(
-            current.year, _MONTHS[month_name.lower()], int(day), hour_value,
-            int(minute or 0), tzinfo=zone,
-        )
-        if candidate <= current:
-            candidate = candidate.replace(year=current.year + 1)
-    except (KeyError, ValueError, ZoneInfoNotFoundError):
-        return None
-    return candidate.timestamp() - current.timestamp()
-
-
-def run_command(template: str, prompt: str, *, timeout: float, on_tick=None,
-                gate=None, can_launch=None, use_cgroup: bool = False,
-                on_cgroup_created=None, idle_timeout: float | None = None,
-                progress=None, wrap=None, tail: int = 4000) -> RunResult:
-    """
-    `tail` = kolik konce výstupu vrátit (sonda D3 potřebuje celý proud událostí).
-    `timeout` je absolutní strop běhu. S `idle_timeout` (B5) se běh ukončí i dřív,
-    když tak dlouho nevykázal žádný postup: výstup, `progress()` (např. nový
-    checkpoint) nebo spotřebu CPU v delegované cgroup.
-    """
-    with tempfile.TemporaryDirectory(prefix="agent-lease-run-") as tmp:
-        last = os.path.join(tmp, "last-message.txt")
-        try:
-            group = CommandCgroup() if use_cgroup else None
-        except (OSError, ValueError) as exc:
-            return RunResult(False, f"cannot create delegated command cgroup: {exc}")
-        watchdog = None
-        try:
-            if group is not None and on_cgroup_created is not None:
-                on_cgroup_created(group)
-            if group is not None:
-                watchdog = CgroupWatchdog(group)
-            result = _run(template, prompt, last, timeout=timeout, on_tick=on_tick,
-                          gate=gate, can_launch=can_launch, group=group, watchdog=watchdog,
-                          idle_timeout=idle_timeout, progress=progress, wrap=wrap, tail=tail)
-        except BaseException:
-            try:
-                if watchdog is not None:
-                    watchdog.finish(clean=False)
-            finally:
-                if group is not None:
-                    group.cleanup()
-            raise
-        if group is not None:
-            try:
-                clean = group.cleanup()
-            except BaseException:
-                watchdog.finish(clean=False)
-                raise
-            watchdog_ok = watchdog.finish(clean=clean)
-            if not clean or not watchdog_ok:
-                result = dataclasses.replace(result, ok=False, cleanup_failed=True)
-        if result.ok and "{last_message}" in template:
-            try:
-                final = Path(last).read_text(encoding="utf-8").strip()
-            except OSError:
-                final = ""
-            if final:
-                # zachovat cleanup_failed a ostatní příznaky (Nox #555/1)
-                return dataclasses.replace(result, output=final[-4000:])
-        return result
-
-
-# B5: kolik CPU za jedno okno vzorkování znamená, že příkaz pořád pracuje.
-PROGRESS_SAMPLE_SECONDS = 30.0
-PROGRESS_CPU_USEC = 1_000_000
-
-
-def _cgroup_cpu_usec(group: CommandCgroup | None) -> int | None:
-    if group is None:
-        return None
-    try:
-        for line in (group.path / "cpu.stat").read_text().splitlines():
-            key, _, value = line.partition(" ")
-            if key == "usage_usec":
-                return int(value)
-    except (OSError, ValueError):
-        return None
-    return None
-
-
-def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
-         gate=None, can_launch=None, group: CommandCgroup | None = None,
-         watchdog: CgroupWatchdog | None = None, idle_timeout: float | None = None,
-         progress=None, wrap=None, tail: int = 4000) -> RunResult:
-    argv = [prompt if part == "{prompt}" else last if part == "{last_message}" else part
-            for part in shlex.split(template)]
-    if wrap is not None:  # C1b: zápisový běh opravy v bwrap (adresář s odpovědí CLI zůstane zapisovatelný)
-        argv = wrap(argv, os.path.dirname(last))
-    if _PRCTL is None:
-        return RunResult(False, "cannot start: Linux parent-death supervision unavailable")
-    proc = None
-    try:
-        # Vlastní skupina procesů: ukončuje se celá, i s potomky (`codex exec` spouští
-        # další procesy). Dřív timeout zabil jen přímý proces (audit #535 bod 1).
-        parent_pid = os.getpid()
-        with gate() if gate else nullcontext():
-            if watchdog and watchdog.failed():
-                return RunResult(False, "cgroup watchdog stopped before launch", cleanup_failed=True)
-            if can_launch and not can_launch():
-                return RunResult(False, "stopped before launch: task paused or lease lost",
-                                 aborted=True)
-            read_fd, write_fd = os.pipe()
-            guard_args = ([f"--cgroup-kill-fd={group.guard_kill_fd}"] if group else [])
-            pass_fds = (write_fd, group.procs_fd, group.guard_kill_fd) if group else (write_fd,)
-
-            def setup_child() -> None:
-                _die_with_parent(parent_pid)
-                if group is not None:
-                    try:
-                        if os.write(group.procs_fd, b"0") != 1:
-                            os._exit(127)
-                    except OSError:
-                        os._exit(127)
-
-            try:
-                proc = subprocess.Popen(
-                    [sys.executable, "-m", "agent_lease_mcp.process_guard",
-                     f"--ready-fd={write_fd}", *guard_args, *argv],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, start_new_session=True, pass_fds=pass_fds,
-                    preexec_fn=setup_child,  # noqa: PLW1509
-                )
-            except BaseException:
-                os.close(read_fd)
-                raise
-            finally:
-                os.close(write_fd)
-            try:
-                try:
-                    readable, _, _ = select.select([read_fd], [], [], 10)
-                    ready = bool(readable and os.read(read_fd, 1) == b"1")
-                except OSError as exc:
-                    gone = _kill_group(proc)
-                    return RunResult(False, f"cannot confirm command launch: {exc}",
-                                     cleanup_failed=not gone)
-                except BaseException:
-                    _kill_group(proc)
-                    raise
-            finally:
-                os.close(read_fd)
-            if not ready:
-                gone = _kill_group(proc)
-                return RunResult(False, "cannot confirm command launch", cleanup_failed=not gone)
-    except OSError as exc:
-        gone = _kill_group(proc) if proc is not None else True
-        return RunResult(False, f"cannot start {argv[0] if argv else '<empty command>'}: {exc}",
-                         cleanup_failed=not gone)
-    started = time.monotonic()
-    chunks: list[bytes] = []
-    activity = [started]  # poslední doložený postup (B5)
-
-    def read_output() -> None:
-        # Po kouscích, ať je vidět, že příkaz pořád něco dělá; konec = EOF všech zapisovatelů.
-        fd = proc.stdout.fileno() if proc.stdout else None
-        while fd is not None:
-            try:
-                data = os.read(fd, 65536)
-            except OSError:
-                break
-            if not data:
-                break
-            chunks.append(data)
-            activity[0] = time.monotonic()
-
-    reader = threading.Thread(target=read_output, daemon=True)
-    reader.start()
-    sampled_at, cpu_seen = started, _cgroup_cpu_usec(group)
-    # Vzorkovat aspoň 3× za limit nečinnosti, jinak by krátký limit uplynul dřív než první
-    # vzorek postupu (Nox #4). CPU práh se úměrně zmenší (1 s CPU za 30 s).
-    sample_every = (min(PROGRESS_SAMPLE_SECONDS, max(0.05, idle_timeout / 3))
-                    if idle_timeout is not None else PROGRESS_SAMPLE_SECONDS)
-    cpu_needed = PROGRESS_CPU_USEC * sample_every / PROGRESS_SAMPLE_SECONDS
-    tick_error = None
-    try:
-        while proc.poll() is None:
-            if watchdog and watchdog.failed():
-                _kill_group(proc)
-                reader.join(2)
-                return RunResult(False, "cgroup watchdog stopped during command",
-                                 aborted=True, cleanup_failed=True)
-            now = time.monotonic()
-            if now - started > timeout:
-                gone = _kill_group(proc)
-                reader.join(2)
-                return RunResult(False, f"timed out after {int(timeout)} s",
-                                 cleanup_failed=not gone or reader.is_alive())
-            if idle_timeout is not None and now - sampled_at >= sample_every:
-                sampled_at = now
-                cpu_now = _cgroup_cpu_usec(group)
-                if cpu_now is not None and cpu_seen is not None and cpu_now - cpu_seen >= cpu_needed:
-                    activity[0] = now
-                cpu_seen = cpu_now if cpu_now is not None else cpu_seen
-                if progress is not None and progress():
-                    activity[0] = now
-            if idle_timeout is not None and now - activity[0] > idle_timeout:
-                gone = _kill_group(proc)
-                reader.join(2)
-                return RunResult(False, f"stalled: no progress for {int(idle_timeout)} s "
-                                 f"(output, checkpoint or CPU) after {int(now - started)} s",
-                                 cleanup_failed=not gone or reader.is_alive())
-            # on_tick vrátí False = worker přišel o lease → okamžitě zastavit.
-            if on_tick and on_tick() is False:
-                gone = _kill_group(proc)
-                reader.join(2)
-                return RunResult(False, "stopped: the task lease was lost or cancelled",
-                                 aborted=True, cleanup_failed=not gone or reader.is_alive())
-            time.sleep(0.2)
-    except Exception as exc:  # noqa: BLE001 — preserve cleanup failure before propagating
-        tick_error = exc
-    finally:
-        # Výjimka (třeba výpadek brokeru v on_tick) nesmí nechat proces běžet,
-        # zatímco bridge začne další kolo (audit #535 bod 1). Uklidí i potomky
-        # i po normálním konci vedoucího procesu (#550/3).
-        gone = _kill_group(proc)
-    reader.join(5)
-    if reader.is_alive():
-        # A descendant may still hold the output pipe after the leader exited,
-        # including one that escaped our process group. Never report success.
-        return RunResult(False, "could not verify that all command output streams closed",
-                         aborted=tick_error is not None, cleanup_failed=True)
-    if tick_error is not None:
-        if not gone:
-            return RunResult(False, "cannot confirm process cleanup after a worker error",
-                             aborted=True, cleanup_failed=True)
-        raise tick_error
-    output = b"".join(chunks).decode("utf-8", errors="replace").strip()
-    output, usage = extract_usage(template, output)  # z celého výstupu, před oříznutím
-    if proc.returncode != 0 and _RATE_LIMIT.search(output):
-        return RunResult(False, output[-1500:], True, parse_retry_after(output),
-                         cleanup_failed=not gone, usage=usage, returncode=proc.returncode)
-    return RunResult(proc.returncode == 0, output[-tail:], cleanup_failed=not gone,
-                     usage=usage, returncode=proc.returncode)
-
-
-def with_model(agent: str, command: str, model: str) -> str:
-    """Příkaz s připnutým modelem (C3a); bez modelu nebo u neznámého klienta beze změny."""
-    if not model or agent not in _MODEL_FLAG or " {prompt}" not in command:
-        return command
-    return command.replace(" {prompt}", f" {_MODEL_FLAG[agent]} {shlex.quote(model)} {{prompt}}", 1)
-
-
-def _int(value) -> int | None:
-    return value if type(value) is int and value >= 0 else None
-
-
-def extract_usage(template: str, output: str) -> tuple[str, dict | None]:
-    """
-    Text výsledku a spotřeba ze strojového výstupu klienta (C3a).
-
-    Claude `--output-format json`: jeden objekt s `result`, `usage`, `modelUsage`
-    a `total_cost_usd`. Codex `--json`: řádky událostí; spotřebu nese událost s
-    `usage` (bere se poslední). Cokoli jiného: text beze změny, spotřeba None
-    („neznámo“, nikdy nula).
-    """
-    if "--output-format json" in template:
-        try:
-            data = json.loads(output)
-        except ValueError:
-            return output, None
-        if not isinstance(data, dict):
-            return output, None
-        raw = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-        models = data.get("modelUsage") if isinstance(data.get("modelUsage"), dict) else {}
-        text = data.get("result") if isinstance(data.get("result"), str) else output
-        cost = data.get("total_cost_usd")
-        return text, {
-            "source": "claude-json", "model": ",".join(sorted(models)) or None,
-            "input_tokens": _int(raw.get("input_tokens")),
-            "output_tokens": _int(raw.get("output_tokens")),
-            "cache_read_tokens": _int(raw.get("cache_read_input_tokens")),
-            "cache_creation_tokens": _int(raw.get("cache_creation_input_tokens")),
-            "cost_usd": cost if isinstance(cost, (int, float)) and cost >= 0 else None,
-        }
-    if " --json" in template:
-        usage = None
-        for line in output.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event, dict) and isinstance(event.get("usage"), dict):
-                raw = event["usage"]
-                total, cached = _int(raw.get("input_tokens")), _int(raw.get("cached_input_tokens"))
-                # Codex počítá cache do input_tokens (Claude zvlášť); sjednotit, ať se
-                # v součtech C3b nepočítá dvakrát (C0 Noxe 12. 11.).
-                fresh = total - cached if total is not None and cached is not None \
-                    and cached <= total else total
-                usage = {"source": "codex-jsonl", "model": None,
-                         "input_tokens": fresh,
-                         "output_tokens": _int(raw.get("output_tokens")),
-                         "cache_read_tokens": _int(raw.get("cached_input_tokens")),
-                         "cache_creation_tokens": None, "cost_usd": None}
-        return output, usage
-    return output, None
-
-
-def _resolve_prctl():
-    try:
-        import ctypes
-        return ctypes.CDLL("libc.so.6", use_errno=True).prctl
-    except (OSError, AttributeError):
-        return None
-
-
-# Vyřešit v rodiči: v potomkovi po fork() se nesmí nic importovat (zámky jiných vláken).
-_PRCTL = _resolve_prctl()
-
-
-def _die_with_parent(parent_pid: int) -> None:
-    """
-    Linux: dohled dostane SIGTERM, když bridge zemře. Před spuštěním příkazu si
-    nastaví obsluhu, která zabije celou skupinu; před nastavením obsluhy zemře
-    bez spuštění příkazu. Procesy, které skupinu opustí, tím nejsou chráněné.
-    """
-    if _PRCTL is not None and (_PRCTL(1, int(signal.SIGTERM)) != 0
-                               or os.getppid() != parent_pid):
-        os._exit(127)  # cannot establish protection or parent already died
-
-
-def _kill_group(proc: subprocess.Popen, grace: float = 3.0) -> bool:
-    """
-    Ukončí CELOU skupinu procesu: SIGTERM, po `grace` s SIGKILL. Skupina = PID
-    vedoucího (start_new_session), uložené hned při startu — ne `getpgid` podle
-    už skončeného vedoucího, jinak by potomci, kteří ho přežili, unikli (Nox #540/1).
-    Vrací True, když skupina prokazatelně zanikla.
-    """
-    pgid = proc.pid
-    deadline = time.monotonic() + grace
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(pgid, sig)
-        except ProcessLookupError:
-            break                       # skupina už neexistuje
-        except PermissionError:
-            return False
-        while time.monotonic() < deadline:
-            try:
-                proc.wait(timeout=0.1)  # reapne vedoucího, ať nevisí jako zombie
-            except subprocess.TimeoutExpired:
-                pass
-            try:
-                os.killpg(pgid, 0)
-            except ProcessLookupError:
-                return True
-            except PermissionError:
-                return False
-            time.sleep(0.05)
-        deadline = time.monotonic() + 2.0
-    try:
-        proc.wait(timeout=0.5)
-    except subprocess.TimeoutExpired:
-        return False
-    try:
-        os.killpg(pgid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    return False
-
-
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-
-
-def run_openrouter(prompt: str, *, model: str, api_key: str, base_url: str = OPENROUTER_URL,
-                   timeout: float = 600) -> RunResult:
-    """
-    Úkol pro libovolný model přes OpenRouter (jeden klíč, stovky modelů).
-
-    Je to čistý textový dotaz bez nástrojů — model nemá přístup k souborům ani
-    shellu, takže je z podstaty read-only. Hodí se na review, plán, rešerši,
-    druhý názor. Klíč jde jen z prostředí a nikdy se neloguje.
-    """
-    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}]}).encode()
-    req = urllib.request.Request(
-        base_url, data=body, method="POST",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
-                 "X-Title": "agent-lease"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.load(resp)
-    except urllib.error.HTTPError as exc:
-        if exc.code in (402, 429):
-            wait = exc.headers.get("Retry-After")
-            return RunResult(False, f"OpenRouter HTTP {exc.code}", True,
-                             float(wait) if wait and wait.isdigit() else 900.0)
-        return RunResult(False, f"OpenRouter HTTP {exc.code}")
-    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-        return RunResult(False, f"OpenRouter unavailable: {exc}")
-    try:
-        text = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        return RunResult(False, f"OpenRouter: unexpected response: {str(data)[:300]}")
-    return RunResult(True, str(text).strip()[-4000:])
-
-
-def fix_ro_paths() -> tuple[str, ...]:
-    """Další cesty jen pro čtení pro zápisové běhy (např. toolchain mimo systém), z AGENT_LEASE_FIX_RO_PATHS."""
-    return tuple(p for p in os.environ.get("AGENT_LEASE_FIX_RO_PATHS", "").split(":") if p)
-
-
-class Bridge:
+class Bridge(BridgeFixMixin):
     def __init__(self, store: Store, agent: str, command: str, *, lease_seconds: int = 120,
                  timeout: float = 1800, max_per_hour: int = 12, runner=None,
                  after_message_id: int = 0, provider_probe=None,
@@ -962,190 +597,6 @@ class Bridge:
         else:
             self.store.complete(mid, self.agent, token, DeliveryState.NEEDS_REVIEW,
                                 f"Task #{mid} selhal:\n{body}", error=body[:300])
-        return True
-
-    def _run_fix(self, mid: int, token: str, delivery, prompt: str, scope: dict, tick,
-                 report_key: str | None = None) -> bool:
-        """C1b: oprava ve vlastním klonu pod bwrap; commit a předání větve dělá důvěryhodný proces."""
-        def hold(reason: str, body: str) -> bool:
-            self.store.complete(mid, self.agent, token, DeliveryState.NEEDS_REVIEW,
-                                f"Fix #{mid}: {body}", error=f"fix: {reason}")
-            return True
-        if self.runner is not None:
-            return hold("needs a subprocess bridge", "a callable runner cannot run write-mode fixes.")
-        if not Path(fix_runner.BWRAP).exists():
-            return hold("bubblewrap missing", "bubblewrap is not installed; nothing was started.")
-        base_dir = Path(os.environ.get("AGENT_LEASE_FIX_DIR") or Path.home() / ".cache" / "agent-lease-fix")
-        workdir = base_dir / f"{mid}-{uuid.uuid4().hex[:8]}"
-
-        def stopped() -> bool:
-            if self._cleanup_blocked:
-                return hold("process cleanup not confirmed", f"verification stopped; clone kept at {workdir}.")
-            fix_runner.cleanup(workdir)
-            self.store.heartbeat(self.worker_identity, status=f"bridge: fix #{mid} stopped (lease lost)")
-            return True
-
-        def owns_task() -> bool:
-            return self.store.holds(mid, self.agent, token)
-
-        def supervise_test(argv: list[str], *, timeout: int) -> subprocess.CompletedProcess:
-            try:
-                self._run_fence.acquire(mid, cgroup=self.use_cgroup)
-            except FileExistsError as exc:
-                # cizí plot (souběžný worker / mrtvý pokus): nic jsme nespustili, neblokovat se navždy
-                raise subprocess.SubprocessError("command fence unavailable") from exc
-            except BaseException:
-                self._cleanup_blocked = True   # jiná chyba mohla nechat náš rozepsaný plot
-                raise
-            try:
-                result = run_command("", "", timeout=timeout, on_tick=tick,
-                                     gate=lambda: launch_gate(self.store.db_path), can_launch=owns_task,
-                                     use_cgroup=self.use_cgroup,
-                                     on_cgroup_created=self._run_fence.record_cgroup,
-                                     wrap=lambda _argv, _tmp: argv)
-                if result.cleanup_failed:
-                    raise fix_runner.VerificationStopped("test process cleanup not confirmed")
-                self._run_fence.release()
-            except BaseException:
-                self._cleanup_blocked = True
-                raise
-            if result.aborted:
-                raise fix_runner.VerificationStopped("task ownership lost during test")
-            if result.returncode is None:
-                raise subprocess.SubprocessError(result.output)
-            return subprocess.CompletedProcess(argv, result.returncode, result.output.encode(), b"")
-
-        # D2: mimo Autonomní režim nic nepřipravovat (klon, HOME, přihlášení); znovu i pod launch_gate
-        if self.store.mode()["mode"] != "autonomous":
-            return hold("mode", "not started: write-mode fixes run only in the autonomous mode.")
-        try:
-            base_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-            clone = fix_runner.prepare(Path(scope["repo"]), scope["base_commit"], workdir)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            fix_runner.cleanup(workdir)
-            return hold("clone failed", f"could not prepare an isolated clone: {str(exc)[:300]}")
-        allowed = scope["allowed"]
-        prompt += (f"\n\n--- WRITE-MODE FIX (isolated clone) ---\nYou work in an isolated copy of the "
-                   f"repository at {clone}. Edit only: {', '.join(allowed) or 'any project file'}. "
-                   "CI, deploy and git files are off limits. First add a regression test that fails "
-                   "without the fix, then fix the bug and run the tests. Do not commit or push; your "
-                   "changes are checked and committed after you finish.")
-        # Výchozí CLI (read-only příkaz, i s připnutým modelem) → zápisová varianta téhož CLI
-        # se stejným modelem; vlastní příkaz operátora zůstává (integrace C3, review #20 Nox).
-        command = os.environ.get("AGENT_LEASE_FIX_COMMAND") or (
-            with_model(self.agent, fix_runner.FIX_COMMANDS.get(self.agent, ""), self.requested_model or "")
-            if self.read_only else self.command)
-        if not command:
-            fix_runner.cleanup(workdir)
-            return hold("no command", f"no write-mode command is configured for {self.agent}.")
-        real_home = Path.home()
-        try:
-            run_home = fix_runner.prepare_home(workdir, real_home, fix_runner.cli_files_for(self.agent))
-        except OSError as exc:
-            fix_runner.cleanup(workdir)
-            return hold("home failed", f"could not prepare the run's HOME: {str(exc)[:200]}")
-        try:
-            self._run_fence.acquire(mid, cgroup=self.use_cgroup)
-        except OSError as exc:
-            if not isinstance(exc, FileExistsError):
-                self._cleanup_blocked = True
-            fix_runner.cleanup(workdir)
-            return hold("command fence unavailable", "not started: command fence unavailable.")
-        fix_blocked_by_mode: list[bool] = []
-
-        def can_launch_fix() -> bool:
-            # D2: zápisová oprava (bridge.repair) jen v Autonomním režimu, ověřeno pod launch_gate
-            if self.store.mode()["mode"] != "autonomous":
-                fix_blocked_by_mode.append(True)
-                return False
-            return self.store.holds(mid, self.agent, token)
-
-        try:
-            result = run_command(command, prompt, timeout=self.max_runtime or self.timeout, on_tick=tick,
-                                 gate=lambda: launch_gate(self.store.db_path),
-                                 can_launch=can_launch_fix,
-                                 use_cgroup=self.use_cgroup, on_cgroup_created=self._run_fence.record_cgroup,
-                                 idle_timeout=self.timeout if self.max_runtime else None,
-                                 wrap=lambda argv, tmp: fix_runner.sandbox_argv(
-                                     clone, argv, home=real_home, run_home=run_home, extra_rw=(tmp,),
-                                     ro_paths=fix_ro_paths(), hide_abs=(str(self.store.db_path.parent),)))
-        except BaseException:
-            self._cleanup_blocked = True
-            raise
-        # Nic se nespustilo (režim) → kopie přihlášení je stará a nesmí přepsat novější stav.
-        if not fix_blocked_by_mode:
-            try:  # jen obnovené přihlášení zpět (rotující refresh token), nikdy konfigurace CLI
-                fix_runner.sync_credentials(run_home, real_home, fix_runner.CRED_SYNC.get(self.agent, ()))
-            except OSError as exc:
-                print(f"[agent-lease-bridge] credential sync failed: {exc}", file=sys.stderr)
-        try:  # spotřeba zápisového běhu jde do stejné evidence a stropů jako běžné úkoly (C3)
-            if result.usage and report_key:
-                self.store.record_usage(mid, self.agent, token, result.usage, report_key=report_key)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[agent-lease-bridge] usage not recorded: {exc}", file=sys.stderr)
-        if result.cleanup_failed:
-            self._cleanup_blocked = True
-            return hold("process cleanup not confirmed", f"stopped, end of process unconfirmed; clone kept at {workdir}.")
-        self._run_fence.release()
-        if result.aborted and fix_blocked_by_mode:
-            fix_runner.cleanup(workdir)
-            return hold("mode", "not started: write-mode fixes run only in the autonomous mode.")
-        if result.aborted or not owns_task():
-            return stopped()
-        if not result.ok:
-            return hold("run failed", f"the agent run failed; clone kept at {workdir} for review.\n{redact(result.output)[-1500:]}")
-        title = delivery.text.strip().splitlines()[0][:72] if delivery.text.strip() else "oprava"
-        try:
-            res = fix_runner.collect(clone, scope["base_commit"], allowed, f"fix(#{mid}): {title}")
-        except (OSError, subprocess.SubprocessError) as exc:
-            return hold("collect failed", f"checking the changes failed ({str(exc)[:200]}); clone kept at {workdir}.")
-        if not res["ok"]:
-            why = "; ".join(f"{r['path']}: {r['reason']}" for r in res["rejected"][:10])
-            if res["findings"]:
-                why = f"secret scan found {len(res['findings'])} finding(s)"
-            return hold("changes rejected", f"changes were NOT committed ({why}); clone kept at {workdir} for review.")
-        # C2a: regresní test ověří důvěryhodný proces (na základu FAIL, s opravou PASS i celá sada)
-        verdict = {"ok": False, "reason": "no test command for this repository in fix-runner.toml", "tests": []}
-        if scope.get("test_command"):
-            try:
-                verdict = fix_runner.verify_regression(
-                    clone, scope["base_commit"], res["commit"], res["files"], scope["test_command"], workdir,
-                    timeout=int(os.environ.get("AGENT_LEASE_FIX_TEST_TIMEOUT", "900")),
-                    supervisor=supervise_test, can_continue=owns_task,
-                    home=real_home, run_home=run_home, ro_paths=fix_ro_paths(),
-                    hide_abs=(str(self.store.db_path.parent),))
-            except fix_runner.VerificationStopped:
-                return stopped()
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                verdict = {"ok": False, "reason": f"test run failed: {str(exc)[:200]}", "tests": []}
-        if self._cleanup_blocked:
-            return stopped()
-        branch = f"agent-fix/{mid}-{res['commit'][:8]}"
-        try:
-            if not owns_task():
-                return stopped()
-            fix_runner.publish(Path(scope["repo"]), clone, res["commit"], branch,
-                               gate=lambda: launch_gate(self.store.db_path), can_publish=owns_task)
-        except fix_runner.VerificationStopped:
-            return stopped()
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            return hold("publish failed", f"commit {res['commit']} ready in {workdir}, publishing failed: {str(exc)[:200]}")
-        if not verdict["ok"]:
-            # větev je k dispozici člověku, ale bez ověřeného testu se nic nehlásí jako hotové
-            return hold("tests not verified", f"branch {branch} @ {res['commit']} published, but "
-                        f"{verdict['reason']}; waiting for the human. Clone kept at {workdir}.")
-        fix_runner.cleanup(workdir)
-        review_note = ""
-        try:  # C2: oprava od agenta jde k review zadavateli; další kola přes připomínky
-            rid = self.store.fix_record_result(self.agent, mid, res["commit"])
-            if rid:
-                review_note = f" Review #{rid} waits for the requester."
-        except (PermissionError, ValueError, KeyError) as exc:
-            review_note = f" Review not opened: {str(exc)[:200]}"
-        body = (f"Fix #{mid} done in an isolated clone.{review_note} Branch {branch} @ {res['commit']} "
-                f"({len(res['files'])} file(s): {', '.join(res['files'][:10])}). Nothing merged — "
-                f"review and merge is up to the human.\n{redact(result.output)[-2000:]}")
-        self.store.complete(mid, self.agent, token, DeliveryState.SUCCEEDED, body)
         return True
 
     def _checkpoint_progress(self, mid: int):
