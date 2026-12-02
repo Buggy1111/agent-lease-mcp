@@ -99,8 +99,9 @@ def parse_retry_after(text: str, *, now: float | None = None) -> float | None:
 def run_command(template: str, prompt: str, *, timeout: float, on_tick=None,
                 gate=None, can_launch=None, use_cgroup: bool = False,
                 on_cgroup_created=None, idle_timeout: float | None = None,
-                progress=None, wrap=None, tail: int = 4000) -> RunResult:
+                progress=None, wrap=None, tail: int = 4000, activity=None) -> RunResult:
     """
+    `activity` = sdílený seznam [monotonic čas posledního postupu] pro hlášení stavu (TODO 5).
     `tail` = kolik konce výstupu vrátit (sonda D3 potřebuje celý proud událostí).
     `timeout` je absolutní strop běhu. S `idle_timeout` (B5) se běh ukončí i dřív,
     když tak dlouho nevykázal žádný postup: výstup, `progress()` (např. nový
@@ -122,7 +123,8 @@ def run_command(template: str, prompt: str, *, timeout: float, on_tick=None,
                 watchdog = _bridge.CgroupWatchdog(group)
             result = _bridge._run(template, prompt, last, timeout=timeout, on_tick=on_tick,
                           gate=gate, can_launch=can_launch, group=group, watchdog=watchdog,
-                          idle_timeout=idle_timeout, progress=progress, wrap=wrap, tail=tail)
+                          idle_timeout=idle_timeout, progress=progress, wrap=wrap, tail=tail,
+                          activity=activity)
         except BaseException:
             try:
                 if watchdog is not None:
@@ -172,7 +174,7 @@ def _cgroup_cpu_usec(group: CommandCgroup | None) -> int | None:
 def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
          gate=None, can_launch=None, group: CommandCgroup | None = None,
          watchdog: CgroupWatchdog | None = None, idle_timeout: float | None = None,
-         progress=None, wrap=None, tail: int = 4000) -> RunResult:
+         progress=None, wrap=None, tail: int = 4000, activity=None) -> RunResult:
     from . import bridge as _bridge
 
     argv = [prompt if part == "{prompt}" else last if part == "{last_message}" else part
@@ -240,7 +242,9 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
                          cleanup_failed=not gone)
     started = time.monotonic()
     chunks: list[bytes] = []
-    activity = [started]  # poslední doložený postup (B5)
+    reported = activity is not None   # most z toho hlásí stav běhu (TODO 5)
+    activity = activity if reported else []   # poslední doložený postup (B5)
+    activity[:] = [started]
 
     def read_output() -> None:
         # Po kouscích, ať je vidět, že příkaz pořád něco dělá; konec = EOF všech zapisovatelů.
@@ -277,7 +281,8 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
                 reader.join(2)
                 return RunResult(False, f"timed out after {int(timeout)} s",
                                  cleanup_failed=not gone or reader.is_alive())
-            if idle_timeout is not None and now - sampled_at >= sample_every:
+            # vzorkovat i bez limitu nečinnosti, když se postup hlásí (TODO 5)
+            if (idle_timeout is not None or reported) and now - sampled_at >= sample_every:
                 sampled_at = now
                 cpu_now = _bridge._cgroup_cpu_usec(group)
                 if cpu_now is not None and cpu_seen is not None and cpu_now - cpu_seen >= cpu_needed:
@@ -323,6 +328,12 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
                          cleanup_failed=not gone, usage=usage, returncode=proc.returncode)
     return RunResult(proc.returncode == 0, output[-tail:], cleanup_failed=not gone,
                      usage=usage, returncode=proc.returncode)
+
+
+def run_status(agent: str, mid: int, began: float, activity: list, now: float) -> str:
+    """Stav mostu během úkolu (TODO 5): web ho čte jako průběžné hlášení. Jen čísla, žádný výstup příkazu."""
+    status = f"bridge: {agent} task #{mid}, running {int(now - began)} s"
+    return status + (f", last activity {max(0, int(now - activity[0]))} s ago" if activity else "")
 
 
 def with_model(agent: str, command: str, model: str) -> str:

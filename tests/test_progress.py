@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -104,3 +105,46 @@ def test_cpu_use_counts_as_progress(tmp_path, monkeypatch):
     assert run_command(cmd, "x", timeout=10, idle_timeout=1.0).output == "ok"
     monkeypatch.setattr(br, "_cgroup_cpu_usec", lambda group: 5)  # žádný přírůstek
     assert run_command(cmd, "x", timeout=10, idle_timeout=1.0).output.startswith("stalled")
+
+
+def test_run_status_reports_only_numbers():
+    """TODO 5: stav mostu pro web – doba běhu a poslední aktivita, žádný výstup příkazu."""
+    assert br.run_status("codex", 7, 100.0, [], 160.4) == "bridge: codex task #7, running 60 s"
+    assert br.run_status("codex", 7, 100.0, [150.0], 160.4) == \
+        "bridge: codex task #7, running 60 s, last activity 10 s ago"
+
+
+def test_shared_activity_follows_output_and_progress_without_idle_limit(tmp_path):
+    activity = []
+    cmd = script(tmp_path, "time.sleep(0.6)\nprint('ok', flush=True)\ntime.sleep(0.6)\n")
+    began = time.monotonic()
+    assert run_command(cmd, "x", timeout=10, activity=activity).output == "ok"
+    assert len(activity) == 1 and activity[0] - began >= 0.5   # výstup posunul poslední aktivitu
+    activity = []
+    calls = []
+    run_command(script(tmp_path, "time.sleep(1)\n"), "x", timeout=10, activity=activity,
+                progress=lambda: calls.append(1) or True)
+    assert calls and activity[0] - began > 0   # vzorkuje se i bez limitu nečinnosti, když se hlásí
+    calls.clear()
+    run_command(script(tmp_path, "time.sleep(1)\n"), "x", timeout=10, progress=lambda: calls.append(1) or True)
+    assert not calls   # bez hlášení i bez limitu beze změny (B5)
+
+
+def test_bridge_reports_run_progress_in_its_status(tmp_path, monkeypatch):
+    """Řízené hodiny jen v modulu bridge (review #70): bez skutečného čekání a vypršení nájmu."""
+    store = Store(tmp_path / "room.db")
+    mid = store.send("michal", "codex", "long task", kind="task")
+    clock = [1000.0]
+    monkeypatch.setattr(br, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time, sleep=time.sleep))
+    statuses = []
+
+    def fake_run(template, prompt, **kw):
+        kw["activity"][:] = [clock[0] + 38]
+        clock[0] += 41   # > lease_seconds / 3 (120 / 3) → tick prodlouží nájem a ohlásí stav
+        assert kw["on_tick"]() is True
+        statuses.extend(p["status"] for p in store.peers() if p["agent"] == "codex-bridge")
+        return RunResult(True, "ok")
+
+    monkeypatch.setattr(br, "run_command", fake_run)
+    Bridge(store, "codex", "echo {prompt}", interactive_grace=0, after_message_id=0).step()
+    assert statuses == [f"bridge: codex task #{mid}, running 41 s, last activity 3 s ago"]

@@ -33,13 +33,21 @@ function loadOps(mode = "reset") {   // "reset" = nové hledání/otevření, "m
 // Úkoly na pozadí: stav ze SSE (messageCache, okamžitě) má přednost; /api/jobs doplní starší otevřené úkoly.
 let opsJobs = [];
 const OPS_OPEN = ["pending", "leased", "started", "failed", "needs_review", "dead_letter"];
+function runProgress(m) {   // TODO 5: průběžné hlášení mostu u běžícího úkolu (stav se obnovuje při prodloužení nájmu)
+  if (m.state !== "started") return "";
+  const p = (latestPeers || []).find(x => x.agent === `${m.recipient}-bridge`);
+  const r = p && new RegExp(`task #${m.id}, running (\\d+) s(?:, last activity (\\d+) s ago)?`).exec(p.status || "");
+  if (!r) return "";
+  const seen = p.seen_seconds_ago || 0;
+  return `Běží ${ttl(+r[1] + seen)}${r[2] != null ? ` · naposledy aktivní ${ago(+r[2] + seen)}` : ""} · most se ozval ${ago(seen)}`;
+}
 function renderOpsTasks() {
   const el = document.getElementById("opsTasks"); if (!el) return;
   const byId = new Map(opsJobs.map(j => [j.id, j]));
   historyMessages().filter(m => m.kind === "task" && m.recipient && m.state).forEach(m => byId.set(m.id, m));
   const rows = [...byId.values()].filter(m => OPS_OPEN.includes(m.state)).sort((a, b) => b.id - a.id);
   document.getElementById("opsTasksCount").textContent = `(${rows.length})`;
-  const key = JSON.stringify(rows.map(m => [m.id, m.state, m.attempts, m.last_error, !!m.fix]));
+  const key = JSON.stringify(rows.map(m => [m.id, m.state, m.attempts, m.last_error, !!m.fix, runProgress(m)]));
   if (el._key === key) { el.querySelectorAll("time[data-ago]").forEach(t => t.textContent = when(Number(t.dataset.ago))); return; }   // jen čas, tlačítka zůstanou pod kurzorem
   el._key = key; el.innerHTML = "";
   if (!rows.length) { el.innerHTML = "<div class='empty'>Nic neběží a nic nečeká. Nový úkol se tu objeví hned, jak vznikne.</div>"; return; }
@@ -47,7 +55,7 @@ function renderOpsTasks() {
   rows.forEach(m => {
     const row = document.createElement("div"); row.className = "hist-row ops-task"; row.dataset.tone = stateTone(m.state);
     const at = now - (m.seconds_ago || 0);
-    row.innerHTML = `<time data-ago="${at}" title="${esc(new Date(at * 1000).toLocaleString("cs-CZ"))}">${esc(when(at))}</time>${whoBadge(m.recipient)}<div><b>Úkol #${m.id}</b> ${taskState(m)}${m.attempts > 1 ? ` <span class="tag">pokus ${m.attempts}</span>` : ""}<div class="det">${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 220))}</div>${m.last_error ? `<div class="det bad">${esc(m.last_error.slice(0, 240))}</div>` : ""}</div>`;
+    row.innerHTML = `<time data-ago="${at}" title="${esc(new Date(at * 1000).toLocaleString("cs-CZ"))}">${esc(when(at))}</time>${whoBadge(m.recipient)}<div><b>Úkol #${m.id}</b> ${taskState(m)}${m.attempts > 1 ? ` <span class="tag">pokus ${m.attempts}</span>` : ""}<div class="det">${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 220))}</div>${runProgress(m) ? `<div class="det run-progress">${esc(runProgress(m))}</div>` : ""}${m.last_error ? `<div class="det bad">${esc(m.last_error.slice(0, 240))}</div>` : ""}</div>`;
     renderTaskActions(m, row.lastElementChild);
     el.appendChild(row);
   });
