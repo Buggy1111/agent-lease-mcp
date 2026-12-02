@@ -7,24 +7,92 @@ v /proc. Pojistka správnosti, ne bezpečnostní hranice: jen omezuje, nic nepov
 
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 from pathlib import Path
 
 ENV = "AGENT_LEASE_BRIDGE_TASK"
-_KEY = ENV.encode() + b"="
+CHECKPOINT_ENV = "AGENT_LEASE_CHECKPOINT_FILE"
+CHECKPOINT_NAME = "checkpoint.json"
+CHECKPOINT_DIR_PREFIX = "agent-lease-cp-"
+
+
+def _scope_env(max_depth: int = 8) -> dict[str, str]:
+    """Proměnné mostu z vlastního prostředí, nebo z nejbližšího předka, který marker má (obě z téhož)."""
+    if os.environ.get(ENV):
+        return {k: os.environ.get(k, "") for k in (ENV, CHECKPOINT_ENV)}
+    pid = os.getppid()
+    for _ in range(max_depth):
+        if pid <= 1:
+            break
+        try:
+            items = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+            env = dict(item.decode(errors="replace").split("=", 1) for item in items if b"=" in item)
+            if env.get(ENV):
+                return {k: env.get(k, "") for k in (ENV, CHECKPOINT_ENV)}
+            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return {}
 
 
 def bridge_task(max_depth: int = 8) -> str:
     """Číslo úkolu, pro který běží tento (nebo nadřazený) headless běh; jinak ""."""
-    value = os.environ.get(ENV, "")
-    pid = os.getppid()
-    for _ in range(max_depth):
-        if value or pid <= 1:
-            break
-        try:
-            env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-            value = next((item[len(_KEY):].decode() for item in env if item.startswith(_KEY)), "")
-            pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            break
+    value = _scope_env(max_depth).get(ENV, "")
     return value if value.isdigit() else ""
+
+
+def checkpoint_file() -> Path | None:
+    """Soubor, kterým headless běh předá checkpoint mostu (most ho uloží svým tokenem); jen ověřené místo."""
+    raw = _scope_env().get(CHECKPOINT_ENV, "")
+    path = Path(raw)
+    parent = path.parent
+    try:
+        ok = (path.is_absolute() and path.name == CHECKPOINT_NAME and parent.name.startswith(CHECKPOINT_DIR_PREFIX)
+              and parent.parent == Path(tempfile.gettempdir()) and not parent.is_symlink()
+              and parent.stat().st_uid == os.getuid())
+    except OSError:
+        ok = False
+    return path if ok else None
+
+
+MAX_CHECKPOINT_BYTES = 16_384
+
+
+def handoff_checkpoint(message_id: int, step_done: str, next_step: str = "", evidence: str = "",
+                       git_head: str = "", dirty: str = "") -> bool:
+    """Headless běh zapíše checkpoint svého úkolu do souboru mostu (atomicky, bez symlinků)."""
+    path = checkpoint_file()
+    if path is None or bridge_task() != str(message_id) or not step_done.strip():
+        return False
+    data = json.dumps({"step_done": step_done, "next_step": next_step, "evidence": evidence,
+                       "git_head": git_head, "dirty": dirty}, ensure_ascii=False).encode()
+    if len(data) > MAX_CHECKPOINT_BYTES:
+        return False
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def read_handoff(path: Path, seen: list) -> dict | None:
+    """Most: nový checkpoint ze souboru (podle mtime), jinak None. Vadný obsah se ignoruje."""
+    try:
+        st = path.lstat()
+        if st.st_mtime_ns == seen[0] or not path.is_file() or path.is_symlink() or st.st_size > MAX_CHECKPOINT_BYTES:
+            return None
+        seen[0] = st.st_mtime_ns
+        data = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    fields = ("step_done", "next_step", "evidence", "git_head", "dirty")
+    if not isinstance(data, dict) or not all(isinstance(data.get(k, ""), str) for k in fields):
+        return None
+    return {k: data.get(k, "") for k in fields}

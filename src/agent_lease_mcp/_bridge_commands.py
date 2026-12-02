@@ -11,6 +11,7 @@ import os
 import re
 import select
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -19,6 +20,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import weakref
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
@@ -352,6 +354,30 @@ BRIDGE_TASK_ENV = bridge_scope.ENV
 def bridge_task_env(mid: int) -> dict:
     """Headless běh mostu nese číslo svého úkolu: hook a MCP mu nedovolí převzít cizí (2. 12.: #2596–#2604)."""
     return {BRIDGE_TASK_ENV: str(mid)}
+
+
+class CheckpointHandoff:
+    """Soubor, kterým headless běh předá checkpoint (MCP `checkpoint` bez tokenu); most ho uloží svým tokenem."""
+
+    def __init__(self) -> None:
+        self.dir = Path(tempfile.mkdtemp(prefix=bridge_scope.CHECKPOINT_DIR_PREFIX))
+        self.path = self.dir / bridge_scope.CHECKPOINT_NAME
+        self._seen: list = [None]
+        weakref.finalize(self, shutil.rmtree, str(self.dir), True)
+
+    def env(self) -> dict:
+        return {bridge_scope.CHECKPOINT_ENV: str(self.path)}
+
+    def ingest(self, store, mid: int, agent: str, token: str) -> bool:
+        """Nový checkpoint ze souboru uloží do místnosti; chyba nikdy nezastaví běh."""
+        cp = bridge_scope.read_handoff(self.path, self._seen)
+        if cp is None:
+            return False
+        try:
+            return store.checkpoint(mid, agent, token, cp["step_done"], cp["next_step"],
+                                    cp["git_head"], cp["dirty"], cp["evidence"])
+        except Exception:  # noqa: BLE001 — vadný checkpoint agenta nesmí shodit dohled
+            return False
 
 
 def run_status(agent: str, mid: int, began: float, activity: list, now: float) -> str:
