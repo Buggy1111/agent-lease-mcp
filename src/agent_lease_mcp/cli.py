@@ -121,6 +121,20 @@ def main(argv: list[str] | None = None) -> int:
     p_quality_enqueue.add_argument("--commit", default="HEAD")
     p_quality_enqueue.add_argument("--base", default=None)
 
+    p_coord = sub.add_parser("coordinator", help="register and inspect inactive coordinator drafts (no dispatch)")
+    coord_sub = p_coord.add_subparsers(dest="coord_action", required=True)
+    coord_create = coord_sub.add_parser("create", help="register an immutable JSON draft")
+    coord_create.add_argument("file")
+    for action in ("show", "inspect"):
+        coord_sub.add_parser(action).add_argument("id", type=int)
+    coord_bind = coord_sub.add_parser("bind", help="reference existing evidence without running anything")
+    coord_bind.add_argument("id", type=int)
+    coord_bind.add_argument("step", type=int, help="zero-based step index")
+    coord_bind.add_argument("--task", type=int, required=True)
+    coord_bind.add_argument("--commit", default="")
+    coord_bind.add_argument("--review", type=int, default=None)
+    coord_bind.add_argument("--run", type=int, default=None)
+
     p_room = sub.add_parser("room", help="who is here, what is held, what is new")
     p_room.add_argument("--status", default="", help="announce what you are working on")
 
@@ -344,6 +358,34 @@ def main(argv: list[str] | None = None) -> int:
               f"Run it as: AGENT_NAME=<your name> agent-lease {args.cmd} ...", file=sys.stderr)
         return 2
     store = open_store(settings)
+    if args.cmd == "coordinator":
+        import json
+        import stat
+
+        try:
+            if args.coord_action == "create":
+                fd = os.open(args.file, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                try:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        raise ValueError("Plan input must be a regular JSON file")
+                    raw = os.read(fd, 200001)
+                finally:
+                    os.close(fd)
+                if len(raw) > 200000:
+                    raise ValueError("Plan input exceeds 200000 bytes")
+                result = store.coordinator_create(me, json.loads(raw))
+            elif args.coord_action == "bind":
+                result = store.coordinator_bind(me, args.id, args.step, args.task,
+                                                args.commit, args.review, args.run)
+            elif args.coord_action == "inspect":
+                result = store.coordinator_inspect(args.id, viewer=me)
+            else:
+                result = store.coordinator_get(args.id, viewer=me)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+            print(json.dumps({"error": str(exc)}))
+            return 2
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
     if args.cmd == "worker-activate":
         after = store.worker_activation(me, include_existing=args.include_existing)
         print(f"Worker {me} will process task ids greater than {after}.")
