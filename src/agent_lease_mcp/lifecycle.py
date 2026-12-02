@@ -101,6 +101,12 @@ def context_main() -> int:
         payload = {}
 
     event = payload.get("hook_event_name") or payload.get("hookEventName") or "SessionStart"
+    bridge_task = os.environ.get("AGENT_LEASE_BRIDGE_TASK", "")
+    if bridge_task:   # headless běh mostu: cizí vzkazy a úkoly nečte, neodkvituje ani nepřevezme (2. 12.)
+        _emit(event, f"[agent-lease] This is a background bridge run for task #{bridge_task} only. "
+                     "Do not accept, answer or start other agent-lease tasks or messages; "
+                     "they stay for the interactive session.")
+        return 0
     settings = Settings.from_env()
 
     try:

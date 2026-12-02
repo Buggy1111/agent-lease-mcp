@@ -99,8 +99,10 @@ def parse_retry_after(text: str, *, now: float | None = None) -> float | None:
 def run_command(template: str, prompt: str, *, timeout: float, on_tick=None,
                 gate=None, can_launch=None, use_cgroup: bool = False,
                 on_cgroup_created=None, idle_timeout: float | None = None,
-                progress=None, wrap=None, tail: int = 4000, activity=None) -> RunResult:
+                progress=None, wrap=None, tail: int = 4000, activity=None,
+                extra_env: dict | None = None) -> RunResult:
     """
+    `extra_env` = proměnné navíc pro spouštěný příkaz (AGENT_LEASE_BRIDGE_TASK: běh smí jen svůj úkol).
     `activity` = sdílený seznam [monotonic čas posledního postupu] pro hlášení stavu (TODO 5).
     `tail` = kolik konce výstupu vrátit (sonda D3 potřebuje celý proud událostí).
     `timeout` je absolutní strop běhu. S `idle_timeout` (B5) se běh ukončí i dřív,
@@ -124,7 +126,7 @@ def run_command(template: str, prompt: str, *, timeout: float, on_tick=None,
             result = _bridge._run(template, prompt, last, timeout=timeout, on_tick=on_tick,
                           gate=gate, can_launch=can_launch, group=group, watchdog=watchdog,
                           idle_timeout=idle_timeout, progress=progress, wrap=wrap, tail=tail,
-                          activity=activity)
+                          activity=activity, extra_env=extra_env)
         except BaseException:
             try:
                 if watchdog is not None:
@@ -174,7 +176,8 @@ def _cgroup_cpu_usec(group: CommandCgroup | None) -> int | None:
 def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
          gate=None, can_launch=None, group: CommandCgroup | None = None,
          watchdog: CgroupWatchdog | None = None, idle_timeout: float | None = None,
-         progress=None, wrap=None, tail: int = 4000, activity=None) -> RunResult:
+         progress=None, wrap=None, tail: int = 4000, activity=None,
+         extra_env: dict | None = None) -> RunResult:
     from . import bridge as _bridge
 
     argv = [prompt if part == "{prompt}" else last if part == "{last_message}" else part
@@ -213,6 +216,7 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
                      f"--ready-fd={write_fd}", *guard_args, *argv],
                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, start_new_session=True, pass_fds=pass_fds,
+                    env={**os.environ, **extra_env} if extra_env else None,
                     preexec_fn=setup_child,  # noqa: PLW1509
                 )
             except BaseException:
@@ -328,6 +332,14 @@ def _run(template: str, prompt: str, last: str, *, timeout: float, on_tick=None,
                          cleanup_failed=not gone, usage=usage, returncode=proc.returncode)
     return RunResult(proc.returncode == 0, output[-tail:], cleanup_failed=not gone,
                      usage=usage, returncode=proc.returncode)
+
+
+BRIDGE_TASK_ENV = "AGENT_LEASE_BRIDGE_TASK"
+
+
+def bridge_task_env(mid: int) -> dict:
+    """Headless běh mostu nese číslo svého úkolu: hook a MCP mu nedovolí převzít cizí (2. 12.: #2596–#2604)."""
+    return {BRIDGE_TASK_ENV: str(mid)}
 
 
 def run_status(agent: str, mid: int, began: float, activity: list, now: float) -> str:

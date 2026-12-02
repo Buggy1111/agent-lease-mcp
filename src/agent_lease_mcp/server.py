@@ -221,6 +221,10 @@ def accept(message_id: int, note: str = "", lease_token: str | None = None) -> d
     (bridge) already holds cannot be accepted — `ok: false` means someone else
     is doing it; do not run it.
     """
+    bridge_task = os.environ.get("AGENT_LEASE_BRIDGE_TASK", "")
+    if bridge_task and str(message_id) != bridge_task:   # headless běh mostu smí jen svůj úkol (2. 12.)
+        return {"ok": False, "id": message_id,
+                "reason": f"this background run is for task #{bridge_task} only; leave other tasks"}
     ok = _store.accept(message_id, _settings.agent, note, lease_token=lease_token, owner=_SESSION)
     return {"ok": ok, "id": message_id}
 

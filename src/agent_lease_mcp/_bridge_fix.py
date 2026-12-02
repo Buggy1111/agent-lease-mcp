@@ -120,7 +120,7 @@ class BridgeFixMixin:
 
         try:
             result = _bridge.run_command(command, prompt, timeout=self.max_runtime or self.timeout, on_tick=tick,
-                                 activity=getattr(tick, "activity", None),
+                                 activity=getattr(tick, "activity", None), extra_env=_bridge.bridge_task_env(mid),
                                  gate=lambda: launch_gate(self.store.db_path),
                                  can_launch=can_launch_fix,
                                  use_cgroup=self.use_cgroup, on_cgroup_created=self._run_fence.record_cgroup,
