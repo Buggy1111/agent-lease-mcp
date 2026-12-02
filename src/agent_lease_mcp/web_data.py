@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from .config import Settings
+from .memory_stale import missing_paths
 from .store import Store
 from .web_session import SESSION_MAX_AGE_SECONDS
 
@@ -120,7 +121,8 @@ def memory_report(home: Path | None = None) -> dict:
         out[agent].append({"id": f"{agent}:{project}/{f.stem}", "slug": f.stem, "name": meta.get("name") or f.stem,
                            "description": meta.get("description", ""), "type": meta.get("type") or "none",
                            "project": project.replace("-", "/").replace("/home/" + home.name, "~") if project else "",
-                           "updated_at": mtime, "body": body.strip()})
+                           "updated_at": mtime, "body": body.strip(),
+                           "missing": missing_paths(body, home)})   # report zastaralé paměti (jen čtení)
     out["version"] = memory_version(home)
     return out
 
