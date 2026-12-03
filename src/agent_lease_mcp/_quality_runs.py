@@ -164,6 +164,9 @@ class QualityRunsMixin:
                 check = replace(check, status=status, detail=detail)
             if check.name == "crap" and metric is not None:
                 if metric.crap_known:
+                    # shortcut: přijatý dluh je jen POČET rizikových funkcí (ne které ani jak vysoko); záměna
+                    # staré za novou nebo zhoršení přijaté funkce REVIEW nevyvolá. Upgrade: porovnání po funkcích
+                    # proti běhu policy_base, až bude potřeba přísnější brána (review #92).
                     accepted = (sandbox or {}).get("crap_accepted_review", 0)
                     accepted = accepted if type(accepted) is int and 0 <= accepted <= 10000 else 0
                     status = (Status.REVIEW if metric.crap_review > accepted
