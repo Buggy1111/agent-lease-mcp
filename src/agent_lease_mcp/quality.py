@@ -213,7 +213,12 @@ def _configuration(raw: bytes | None) -> dict:
 
 
 def policy_path(path: str) -> bool:
-    """Conservative filename guard; semantic test weakening still needs independent review."""
+    """Conservative filename guard; semantic test weakening still needs independent review.
+
+    Soubory, které kontroly spouštějí (wrappery testů), patří do `.agent-lease/`: celá složka je
+    chráněná. Statické rozebírání shellových příkazů a skriptů neděláme (review #92: cd, env, $(),
+    volby s hodnotou … je nelze spolehlivě uzavřít); nepřímé spuštění jiných souborů hlídá B6 review.
+    """
     name = PurePosixPath(path.lower())
     if any(part in {"test", "tests", "__tests__", ".github", ".circleci", ".agent-lease",
                     "security", ".semgrep", "node_modules"} for part in name.parts):
