@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from test_broker import broker  # noqa: F401
 from test_fix_tasks import policy as fix_policy
 from test_quality import commit, git
 from test_quality_runner import make_repo, write_policy
@@ -16,7 +17,7 @@ from test_quality_runs import observation
 
 from agent_lease_mcp import cli
 from agent_lease_mcp._coordinator import evaluate_step
-from agent_lease_mcp.broker import _NEEDS_VIEWER, METHODS
+from agent_lease_mcp.broker import _NEEDS_VIEWER, METHODS, RemoteStore
 from agent_lease_mcp.config import MAX_TEXT_CHARS, Settings
 from agent_lease_mcp.quality import inspect_repository
 from agent_lease_mcp.quality_runner import load_policy
@@ -107,14 +108,16 @@ def test_exact_evidence_is_rechecked_without_dispatch_and_lost_evidence_fails_cl
     assert delivery and store.complete(mid, "claude-code", delivery.lease_token, "succeeded", "TEST ONLY Done")
     policy_path = write_policy(store, Path(plan["repo"]))
     policy = load_policy(store.db_path, plan["repo"], verify_pins=False)
-    review = store.review_open("claude-code", plan["repo"], "TEST ONLY review", reviewer="codex",
-                               base_commit=plan["base"], head_commit=head, secret_findings=[])
+    review = store.review_get(store.fix_record_result("claude-code", mid, head))
     store.review_verdict("codex", review["id"], "approved", head, security="pass", reviewer_findings=[])
     inspected = inspect_repository(plan["repo"], head, plan["base"], policy_base=plan["base"])
     run = store._quality_record_run("claude-code", inspected,
         tuple(observation(c.name) for c in inspected.checks if c.command), execution_id=uuid.uuid4().hex,
-        sandbox={"policy_sha256": policy["sha256"]})
+        sandbox={"policy_sha256": policy["sha256"]}, task_id=mid)
     assert run["overall_status"] == "PASS"
+    other_task = bound_task(store, plan)
+    with pytest.raises(PermissionError, match="fix loop"):
+        store.coordinator_bind("codex", row["id"], 0, other_task, head, review["id"], run["run_id"])
     store.coordinator_bind("codex", row["id"], 0, mid, head, review["id"], run["run_id"])
 
     def forbidden(*args, **kwargs):
@@ -137,7 +140,7 @@ def test_exact_evidence_is_rechecked_without_dispatch_and_lost_evidence_fails_cl
 def facts():
     plan = {"repo": "/TEST-ONLY/repo", "base": "a" * 40}
     step = {"agent": "claude-code", "reviewer": "codex"}
-    binding = {"commit_sha": "b" * 40}
+    binding = {"commit_sha": "b" * 40, "task_id": 1}
     review = {"id": 1, "repo": plan["repo"], "base_commit": plan["base"], "head_commit": binding["commit_sha"],
               "author": "claude-code", "reviewer": "codex", "verdict_by": "codex", "verdict": "approved", "state": "approved",
               "verdict_commit": binding["commit_sha"], "security": "pass", "security_by": "codex",
@@ -152,6 +155,7 @@ def facts():
     ("executed", False), ("execution_status", "interrupted"), ("overall_status", "REVIEW"),
     ("commit_sha", "e" * 40), ("base_commit", "e" * 40), ("repository", "/TEST-ONLY/other"),
     ("review_id", 2), ("sandbox", {"policy_sha256": "e" * 64}), ("kind", "quality_refusal"),
+    ("task_id", 2),
 ])
 def test_old_failed_or_unexecuted_quality_never_means_done(field, value):
     args = list(facts())
@@ -208,3 +212,37 @@ def test_coordinator_cli_is_an_inactive_metadata_interface(fixture, tmp_path, mo
     assert {"coordinator_get", "coordinator_inspect"} <= _NEEDS_VIEWER
     assert not {"coordinator_approve", "coordinator_dispatch"} & METHODS
     assert store.jobs("claude-code") == []
+
+
+def test_coordinator_roundtrip(request):
+    settings, socket = request.getfixturevalue("broker")
+    remote = RemoteStore(settings, socket)
+    plan = {"repo": "/TEST-ONLY/repo", "base": "a" * 40, "steps": [
+        {"agent": "claude-code", "reviewer": "codex", "text": "TEST ONLY", "allowed": ["src"]}]}
+    row = remote.coordinator_create("codex", plan)
+    assert remote.coordinator_inspect(row["id"], viewer="codex")["inspection_only"]
+    with pytest.raises(PermissionError):
+        remote.coordinator_get(row["id"])
+    with pytest.raises(PermissionError):
+        remote.coordinator_get(row["id"], viewer="claude-code")
+    assert remote.jobs("claude-code", viewer="codex") == []
+
+
+@pytest.mark.parametrize("kind", ["oversize", "fifo", "symlink", "invalid"])
+def test_cli_refuses_unsafe_or_invalid_plan_input(fixture, tmp_path, monkeypatch, capsys, kind):
+    import os
+
+    store, _, _ = fixture
+    monkeypatch.setattr(cli, "open_store", lambda settings: store)
+    monkeypatch.setattr(cli.Settings, "from_env", lambda: store.settings)
+    path = tmp_path / "plan.json"
+    if kind == "fifo":
+        os.mkfifo(path)
+    elif kind == "symlink":
+        path.symlink_to(tmp_path / "missing")
+    else:
+        path.write_text("x" * 200001 if kind == "oversize" else "{}")
+    assert cli.main(["coordinator", "create", str(path)]) == 2
+    assert "error" in json.loads(capsys.readouterr().out)
+    with store._connect() as con:
+        assert con.execute("SELECT count(*) FROM coord_plans").fetchone()[0] == 0

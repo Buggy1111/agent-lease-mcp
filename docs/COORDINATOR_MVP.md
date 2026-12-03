@@ -95,6 +95,7 @@ Výsledek má vždy `state=draft`, `dispatch_enabled=false` a `inspection_only=t
 Vlastník může navázat vlastní existující fix task přes `coordinator bind ID STEP --task TASK`
 `--commit SHA --review REVIEW --run RUN` (STEP od nuly). Task musí odpovídat textem, adresátem,
 repozitářem, základem a povolenými cestami. Tím se task nepřebírá, neschvaluje ani nespouští.
+Review musí pocházet z existující smyčky opravy tohoto úkolu; cizí schválený commit nelze jen připnout.
 Inspekce čte aktuální stav review/B7 a aktuální hash B7 politiky; ztracená evidence neznamená PASS.
 Inspektor považuje nenalezené záznamy po retenci za chybějící důkazy, nikdy za hotový výsledek.
 Aktivní dispatch a jeho dedupe/retence z předchozích sekcí nejsou součástí kroku 1.

@@ -65,6 +65,7 @@ def evaluate_step(plan: dict, step: dict, binding: dict, task: dict | None,
             or run.get("repository") != plan["repo"] or run.get("commit_sha") != sha
             or (run.get("policy_base") or run.get("base_commit")) != plan["base"]
             or run.get("review_id") != review["id"] or not policy_sha
+            or run.get("task_id") not in {None, binding["task_id"]}
             or (run.get("sandbox") or {}).get("policy_sha256") != policy_sha):
         return result("needs_review", "B7 is incomplete, unsuccessful, stale, or bound to other evidence.")
     return result("done", "Existing task, independent review and current-policy B7 evidence agree.")
@@ -162,6 +163,9 @@ class CoordinatorMixin:
             for table, value in (("reviews", review_id), ("quality_runs", run_id)):
                 if value is not None and not con.execute(f"SELECT 1 FROM {table} WHERE id=?", (value,)).fetchone():
                     raise KeyError(f"Missing {table} evidence #{value}")
+            if review_id is not None and not con.execute(
+                    "SELECT 1 FROM fix_loops WHERE message_id=? AND review_id=?", (task_id, review_id)).fetchone():
+                raise PermissionError("Review must belong to this task's existing fix loop")
             if con.execute("SELECT 1 FROM coord_steps WHERE plan_id=? AND task_id=? AND ordinal!=?",
                            (plan_id, task_id, step)).fetchone():
                 raise ValueError("A task cannot satisfy two steps in the same plan")
@@ -185,9 +189,11 @@ class CoordinatorMixin:
             with self._connect() as con:
                 row = con.execute("SELECT state FROM deliveries WHERE message_id=? AND recipient=?",
                                   (binding["task_id"], spec["agent"])).fetchone()
+                linked = con.execute("SELECT 1 FROM fix_loops WHERE message_id=? AND review_id=?",
+                                     (binding["task_id"], binding["review_id"])).fetchone()
             task = dict(row) if row else None
             try:
-                review = self.review_get(binding["review_id"]) if binding["review_id"] else None
+                review = self.review_get(binding["review_id"]) if linked else None
             except KeyError:
                 review = None
             run = self.quality_get(binding["run_id"]) if binding["run_id"] else None
