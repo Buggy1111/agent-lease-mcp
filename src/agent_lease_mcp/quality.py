@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import tomllib
 from dataclasses import dataclass
 from enum import Enum
@@ -255,6 +256,32 @@ def _changed_policy(root: str, head: str, base: str,
                         or PurePosixPath(path).parts[0].split(".")[0] in tool_modules))
 
 
+def _command_files(root: str, head: str, tokens: list[str]) -> frozenset[str]:
+    """Commitnuté soubory (a symlinky), na které odkazuje příkaz kontroly. Adresáře ne: `ruff check src`
+    by jinak z každé změny kódu udělal REVIEW. Nejasná položka se hlídá (fail closed)."""
+    found = set()
+    for token in tokens[:256]:
+        if not token or token.startswith("-") or "=" in token or len(token) > 1024:
+            continue
+        path = PurePosixPath(token)
+        if path.is_absolute() or ".." in path.parts or str(path) in {".", ""}:
+            continue
+        name = path.as_posix()   # odstraní ./ a zdvojená lomítka
+        output = _git_hardened(Path(root), "ls-tree", "-z", head, "--", name)
+        if not output:
+            continue
+        entries = output.rstrip(b"\0").split(b"\0")
+        try:
+            (info, listed), = (entry.split(b"\t", 1) for entry in entries)
+            _mode, kind, _ = info.split(b" ")
+        except ValueError:
+            found.add(name)
+            continue
+        if kind != b"tree" or listed.decode("utf-8", "surrogateescape") != name:
+            found.add(name)
+    return frozenset(found)
+
+
 def inspect_repository(repo: str | Path, commit: str = "HEAD", base: str | None = None,
                        *, policy_base: str | None = None) -> Inspection:
     """Plan only from a resolved commit. No room, configuration writes, installs or shell execution."""
@@ -364,15 +391,15 @@ def inspect_repository(repo: str | Path, commit: str = "HEAD", base: str | None 
             tool_modules.add(command[command.index("-m") + 1].split(".")[0])
     # Soubor, který příkaz kontroly spouští (třeba scripts/coverage_pipeline.py), je stejně citlivý
     # jako samotná konfigurace: jeho oslabení vyžaduje lidské schválení (review #92).
-    def committed_file(arg: str) -> bool:
-        try:
-            return snapshot.entry(arg) is not None
-        except ValueError:
-            return False
-
-    command_files = frozenset(PurePosixPath(arg).as_posix() for command, _ in commands.values()
-                              for arg in command[1:] if not arg.startswith("-")
-                              and ".." not in PurePosixPath(arg).parts and committed_file(arg))
+    tokens = [arg for command, _ in commands.values() for arg in command[1:]]
+    if language in {"javascript", "typescript"}:
+        for command, _ in commands.values():
+            body = scripts.get(command[-1], "") if len(command) == 3 and command[1] == "run" else ""
+            try:
+                tokens += shlex.split(body)
+            except ValueError:
+                tokens += body.split()
+    command_files = _command_files(root, head, tokens)
     guarded = (() if policy_base == head else
                _changed_policy(root, head, policy_base or base_sha, frozenset(tool_modules), command_files))
     return Inspection(root, head, base_sha, language, manager, dirty, enabled, tuple(checks),

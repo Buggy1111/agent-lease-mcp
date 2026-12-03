@@ -95,3 +95,31 @@ def test_script_run_by_a_check_is_a_guarded_policy_path(repo):  # noqa: F811
     assert "scripts/run.py" in plan.policy_paths and not plan.problems
     other = commit(repo, {"src/app.py": "answer = 42  # TEST ONLY\n"})
     assert inspect_repository(repo, other, policy_base=head).policy_paths == ()
+
+
+@pytest.mark.parametrize("arg", ["scripts/run.py", "./scripts/run.py", "scripts//run.py"])
+def test_script_path_forms_are_all_guarded(repo, arg):  # noqa: F811
+    """Security review #92: ./ ani zdvojené lomítko nesmí obejít ochranu spouštěného souboru."""
+    from test_quality import CONFIG
+    python_project(repo, CONFIG + f'\n[checks.coverage]\ncommand=["python","{arg}"]\n')
+    base = commit(repo, {"scripts/run.py": "import pytest,sys\nsys.exit(pytest.main(['-q']))\n"})
+    head = commit(repo, {"scripts/run.py": "raise SystemExit(0)  # TEST ONLY weakened\n"})
+    assert "scripts/run.py" in inspect_repository(repo, head, policy_base=base).policy_paths
+
+
+def test_code_directories_given_to_linters_are_not_guarded(repo):  # noqa: F811
+    from test_quality import CONFIG
+    python_project(repo, CONFIG)
+    base = commit(repo, {"src/app.py": "answer = 41\n"})
+    head = commit(repo, {"src/app.py": "answer = 42  # TEST ONLY\n"})
+    assert inspect_repository(repo, head, policy_base=base).policy_paths == ()
+
+
+def test_file_run_by_a_package_json_script_is_guarded(repo):  # noqa: F811
+    """Security review #92: `npm run test` → `node run-tests.js`; oslabení run-tests.js vyžádá schválení."""
+    import json
+    package = {"scripts": {"test": "node ./run-tests.js --ci", "lint": "lint", "build": "build"}}
+    base = commit(repo, {"package.json": json.dumps(package), "package-lock.json": "fixture",
+                         "run-tests.js": "require('./tests')\n"})
+    head = commit(repo, {"run-tests.js": "process.exit(0) // TEST ONLY weakened\n"})
+    assert "run-tests.js" in inspect_repository(repo, head, policy_base=base).policy_paths
