@@ -55,3 +55,7 @@ Porušený invariant = FAIL. Chybějící scénář, nedokončený běh nebo nep
 
 Po běhu skončí pouze testovací procesy; produkční konfigurace zůstává beze změny.
 Tento plán sám neuzavírá bod 16, neprokazuje 24h stabilitu a neschvaluje živou aktivaci.
+
+Cílené doplnění FIFO checkpointu, úklidu nájmů skutečného child procesu a B7 jiného SHA:
+[výsledky z 3. 12.](test-results/2026-12-03-acceptance-scenarios.md).
+Tyto deterministické regrese doplňují smíšený chaos běh; nenahrazují jej.
