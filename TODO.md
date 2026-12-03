@@ -41,9 +41,9 @@ Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám)
   služby ve WSL, `deploy/windows/start-bridge.ps1` existuje. Opraveno: první
   kontrola limitu po bootu se přeskakovala (CI). Zbývá: Michal restartuje PC →
   `agent-lease doctor`.
-- ⬜ 16. **Dlouhodobé ostré testování** — oba agenti na bezpečném projektu,
+- 🟡 16. **Dlouhodobé ostré testování** (3. 12.: chaos 60 min PROŠLO, [záznam](docs/test-results/2026-12-03-long-running-chaos.md); 24 h a skuteční klienti zbývají) — oba agenti na bezpečném projektu,
   kolize, limity, restarty, chyby.
-- ⬜ 17. **Třetí agent – koordinátor** — rozděluje práci, hlídá agenty, testy, limity.
+- 🟡 17. **Třetí agent – koordinátor** (3. 12.: kroky 1+2 a izolovaný pilot hotové, review #86–#89, [návrh](docs/COORDINATOR_MVP.md), [pilot](docs/COORDINATOR_PILOT_2026-12-03.md); ve výchozím stavu vypnuto, zapnutí = Michal) — rozděluje práci, hlídá agenty, testy, limity.
 
 
 ## Priorita B — Quality Gate pro AI změny (plán)
