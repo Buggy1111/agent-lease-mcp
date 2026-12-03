@@ -54,7 +54,11 @@ def _headless_case(root, scenario):
 @pytest.mark.parametrize("scenario", ["fifo", "lease_cleanup"])
 def test_headless_acceptance_uses_a_real_bounded_child(tmp_path, scenario):
     source = Path(__file__).resolve().parents[1] / "src"
-    env = {"PATH": os.defpath, "LANG": "C.UTF-8", "PYTHONPATH": os.pathsep.join((str(source), str(Path(__file__).parent)))}
+    # V sandboxu B7 leží pytest a knihovny na PYTHONPATH (/tools/site) a stdlib na PYTHONHOME: zachovat je.
+    inherited = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    env = {"PATH": os.defpath, "LANG": "C.UTF-8",
+           "PYTHONPATH": os.pathsep.join((str(source), str(Path(__file__).parent), *inherited)),
+           **{k: os.environ[k] for k in ("PYTHONHOME",) if k in os.environ}}
     result = subprocess.run([sys.executable, "-c",
         "import sys; from test_acceptance_scenarios import _headless_case; _headless_case(*sys.argv[1:])",
         str(tmp_path), scenario], env=env, capture_output=True, text=True, timeout=15, check=False)
