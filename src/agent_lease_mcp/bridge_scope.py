@@ -15,6 +15,12 @@ from pathlib import Path
 
 ENV = "AGENT_LEASE_BRIDGE_TASK"
 CHECKPOINT_ENV = "AGENT_LEASE_CHECKPOINT_FILE"
+BRIDGE_SESSION_PREFIX = "bridge-run-"
+
+
+def bridge_run_session(task: int) -> str:
+    """Session nájmů, které si vezme headless běh úkolu; most je po potvrzeném konci běhu vrátí."""
+    return f"{BRIDGE_SESSION_PREFIX}{int(task)}"
 CHECKPOINT_NAME = "checkpoint.json"
 CHECKPOINT_DIR_PREFIX = "agent-lease-cp-"
 

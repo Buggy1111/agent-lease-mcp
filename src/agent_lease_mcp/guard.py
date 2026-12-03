@@ -21,6 +21,8 @@ import json
 import os
 import sys
 
+from .bridge_scope import bridge_run_session
+from .bridge_scope import bridge_task as scoped_task
 from .broker import open_store
 from .config import Settings
 from .policy import decide, extract_targets, is_write_tool, script_targets, shell_write_targets
@@ -73,6 +75,8 @@ def main() -> int:
                 return EXIT_BLOCK
         if paths and is_write_tool(tool):
             session = payload.get("session_id") or payload.get("sessionId")
+            if task := scoped_task():   # běh mostu: nájmy patří jeho úkolu, most je po běhu vrátí
+                session = bridge_run_session(int(task))
             for raw_path in paths:
                 blocker = store.edit_gate(raw_path, settings.agent, purpose=purpose,
                                           session=str(session) if session else None)
