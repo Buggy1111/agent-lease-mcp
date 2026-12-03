@@ -240,7 +240,8 @@ def policy_path(path: str) -> bool:
 
 
 def _changed_policy(root: str, head: str, base: str,
-                    tool_modules: frozenset[str] = frozenset()) -> tuple[str, ...]:
+                    tool_modules: frozenset[str] = frozenset(),
+                    command_files: frozenset[str] = frozenset()) -> tuple[str, ...]:
     if base:
         output = _git_hardened(Path(root), "diff", "--name-only", "-z", "--no-ext-diff",
                                "--no-textconv", "--no-renames", base, head, "--")
@@ -250,7 +251,7 @@ def _changed_policy(root: str, head: str, base: str,
     if output is None or len(output) > 4 * 1024 * 1024:
         raise ValueError("Cannot establish the quality policy diff")
     paths = [path.decode("utf-8", "surrogateescape") for path in output.split(b"\0") if path]
-    return tuple(sorted(path for path in paths if policy_path(path)
+    return tuple(sorted(path for path in paths if policy_path(path) or path in command_files
                         or PurePosixPath(path).parts[0].split(".")[0] in tool_modules))
 
 
@@ -361,8 +362,19 @@ def inspect_repository(repo: str | Path, commit: str = "HEAD", base: str | None 
     for command, _ in commands.values():
         if "-m" in command and command.index("-m") + 1 < len(command):
             tool_modules.add(command[command.index("-m") + 1].split(".")[0])
+    # Soubor, který příkaz kontroly spouští (třeba scripts/coverage_pipeline.py), je stejně citlivý
+    # jako samotná konfigurace: jeho oslabení vyžaduje lidské schválení (review #92).
+    def committed_file(arg: str) -> bool:
+        try:
+            return snapshot.entry(arg) is not None
+        except ValueError:
+            return False
+
+    command_files = frozenset(PurePosixPath(arg).as_posix() for command, _ in commands.values()
+                              for arg in command[1:] if not arg.startswith("-")
+                              and ".." not in PurePosixPath(arg).parts and committed_file(arg))
     guarded = (() if policy_base == head else
-               _changed_policy(root, head, policy_base or base_sha, frozenset(tool_modules)))
+               _changed_policy(root, head, policy_base or base_sha, frozenset(tool_modules), command_files))
     return Inspection(root, head, base_sha, language, manager, dirty, enabled, tuple(checks),
                       guarded, tuple(problems), tuple(tools), config_digest, policy_base)
 

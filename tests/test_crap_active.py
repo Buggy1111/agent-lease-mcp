@@ -83,3 +83,15 @@ def test_crap_review_only_above_accepted_debt(store, repo, accepted, high, expec
     assert run["checks"]["crap"]["status"] == expected
     if expected == "PASS":
         assert "40 accepted" in run["checks"]["crap"]["value"]
+
+
+def test_script_run_by_a_check_is_a_guarded_policy_path(repo):  # noqa: F811
+    """Review #92: oslabení wrapperu testů (scripts/coverage_pipeline.py) musí vyžádat lidské schválení."""
+    from test_quality import CONFIG
+    python_project(repo, CONFIG + '\n[checks.coverage]\ncommand=["python","scripts/run.py"]\n')
+    base = commit(repo, {"scripts/run.py": "import pytest,sys\nsys.exit(pytest.main(['-q']))\n"})
+    head = commit(repo, {"scripts/run.py": "raise SystemExit(0)  # TEST ONLY weakened\n"})
+    plan = inspect_repository(repo, head, policy_base=base)
+    assert "scripts/run.py" in plan.policy_paths and not plan.problems
+    other = commit(repo, {"src/app.py": "answer = 42  # TEST ONLY\n"})
+    assert inspect_repository(repo, other, policy_base=head).policy_paths == ()
