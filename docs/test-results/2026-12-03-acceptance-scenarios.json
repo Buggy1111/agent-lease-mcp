@@ -1,0 +1,19 @@
+{
+  "kind": "targeted_deterministic_regressions",
+  "code_commit": "729cea426cfa9c098a3dc0d1a084ebfdd1de78ee",
+  "base_commit": "801c9dc99b37264190e37cc7579cc02cb27df5a5",
+  "result": "PASS",
+  "pytest_passed": 175,
+  "pytest_seconds": 35.69,
+  "interpreter": "CPython 3.13",
+  "scenarios": {
+    "fifo_checkpoint": {"attempts": 1, "real_child": true, "injection_confirmed": true, "delivery": "needs_review", "late_effect": false},
+    "headless_lease_cleanup": {"attempts": 1, "real_child": true, "delivery": "succeeded", "own_claim_released": true, "interactive_claim_retained": true},
+    "b7_other_sha": {"attempts": 1, "quality_evidence": "synthetic_private_collector", "old_run": "PASS", "new_step": "needs_review", "checked_after_store_restart": true}
+  },
+  "subprocess_timeout_seconds": 15,
+  "dedicated_cgroup": false,
+  "mixed_chaos_run": false,
+  "live_room_used": false,
+  "not_measured": ["peak_rss", "start_and_end_timestamps", "long_running_stability"]
+}
