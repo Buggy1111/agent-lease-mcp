@@ -149,3 +149,6 @@ Historie plánů zatím nemá automatické mazání; při růstu bude potřeba e
 Rollback: `enabled=false` nebo odebrat hash ze souboru politiky. Tím skončí nové předávání;
 existující úkoly se samy neruší, jejich zastavení/pauza zůstává samostatnou lidskou akcí.
 Živá aktivace, nasazení a restart brokeru vyžadují zvláštní souhlas Michala.
+
+Izolovaný pilot z 3. 12. používá skutečný broker a B7 runner nad umělým projektem;
+[výsledky, opakování a meze důkazu](COORDINATOR_PILOT_2026-12-03.md).
