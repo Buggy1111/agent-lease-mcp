@@ -46,6 +46,7 @@ METHODS = frozenset({
     "review_approved", "fix_record_result",
     "quality_runs", "quality_get", "quality_log", "quality_check", "quality_request", "quality_requests",
     "quality_autorun_enabled",
+    "coordinator_create", "coordinator_bind", "coordinator_get", "coordinator_inspect",
     # D1. `knowledge_human_*` a `knowledge_list` tu schválně nejsou: jako člověk zapisuje jen web.
     # `knowledge_list` jen pro web; agentí metody níže samy hlídají režim (D2).
     "knowledge_add", "knowledge_verdict", "knowledge_get", "knowledge_search",
@@ -60,7 +61,8 @@ METHODS = frozenset({
     "research_pending",
 })
 _NEEDS_ACTOR = frozenset({"retry", "cancel", "research_cancel"})
-_NEEDS_VIEWER = frozenset({"jobs", "outcome", "research_get", "research_list", "research_archive"})
+_NEEDS_VIEWER = frozenset({"jobs", "outcome", "research_get", "research_list", "research_archive",
+                           "coordinator_get", "coordinator_inspect"})
 _TYPES = {"Claim": Claim, "ClaimResult": ClaimResult, "Delivery": Delivery}
 _MAX_LINE = 1_000_000
 

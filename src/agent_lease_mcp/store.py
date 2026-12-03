@@ -23,6 +23,8 @@ from pathlib import Path
 
 from ._availability import AvailabilityMixin
 from ._claims import ClaimsMixin
+from ._coordinator import SCHEMA as COORDINATOR_SCHEMA
+from ._coordinator import CoordinatorMixin
 from ._deliveries import DeliveriesMixin
 from ._fix_tasks import SCHEMA as FIX_SCHEMA
 from ._fix_tasks import FixLoopMixin, FixTasksMixin
@@ -293,7 +295,7 @@ CREATE TABLE IF NOT EXISTS quality_policy_approvals (
 
 class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, ReviewsMixin,
             QualityRunsMixin, QualityQueueMixin, KnowledgeMixin, UsageMixin, FixTasksMixin, FixLoopMixin,
-            ResearchMixin):
+            ResearchMixin, CoordinatorMixin):
     def __init__(self, db_path: Path | None = None, *, settings: Settings | None = None) -> None:
         """
         `db_path` je poziční schválně — to je to, co chce volající z testu i
@@ -322,6 +324,7 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
             con.executescript(USAGE_SCHEMA)
             con.executescript(FIX_SCHEMA)
             con.executescript(RESEARCH_SCHEMA)
+            con.executescript(COORDINATOR_SCHEMA)
             # Migrace = PRAGMA + ALTER. Souběžné Store() by jinak oba viděli chybějící
             # sloupec a druhý ALTER by spadl (duplicate column). Zámek až po
             # executescript, ten otevřenou transakci sám commitne.

@@ -20,8 +20,9 @@ Samostatná operátorská politika povolí konkrétní hash neměnného plánu, 
 agentní API neumí toto povolení udělit. Změna obsahu vytvoří nový hash a potřebuje nové povolení.
 Použít stejnou kontrolu souboru politiky jako u B7; její skutečné vytvoření vyžaduje Michalův souhlas.
 Před dispatch se znovu ověří hash, politika a pauza. Chybějící/neplatná politika = žádný dispatch.
-Nové jméno `coordinator` automaticky nepřibude do důvěryhodných odesílatelů.
-Dispatch používá existující povolenou identitu, kontrolu task_senders a audit;
+Dispatch bude používat výhradně identitu `coordinator`; přidání do task_senders musí povolit Michal.
+Do té doby identita nic neodesílá. Dedupe klíče patří této stabilní identitě, nikoli Adě/Noxovi.
+Dispatch zachová kontrolu task_senders a audit;
 není dovoleno předstírat autora implementace nebo člověka.
 Zápisový krok je běžný fix task: stále potřebuje fix-runner politiku a jednorázové lidské schválení.
 
@@ -81,3 +82,20 @@ Rollback: vypnout vyhodnocování plánů politikou. Zachovat audit, tabulky i e
 nic automaticky nerušit, nemazat ani nepřesouvat. Návrat ke koordinaci přes dosavadní send/jobs/review.
 
 Tento návrh nedokazuje funkčnost bodu 17. Implementace a pilot jsou další kroky po jeho review.
+
+## Krok 1: neaktivní návrhy a inspekce
+
+`agent-lease coordinator create plan.json` uloží neměnný JSON s klíči `repo`, `base`, `steps`.
+Každý krok má `agent`, `reviewer`, `text`, `allowed` (relativní cesty); recenzent se liší od autora kroku.
+Opakování stejného normalizovaného plánu stejným vlastníkem vrátí stejné ID/hash.
+`coordinator show ID` ukáže draft; `coordinator inspect ID` pouze vyhodnotí dostupné důkazy.
+Výsledek má vždy `state=draft`, `dispatch_enabled=false` a `inspection_only=true` u inspekce.
+`evidence_status=done` označuje jen shodu již existujících důkazů, nikoli spuštění plánu.
+
+Vlastník může navázat vlastní existující fix task přes `coordinator bind ID STEP --task TASK`
+`--commit SHA --review REVIEW --run RUN` (STEP od nuly). Task musí odpovídat textem, adresátem,
+repozitářem, základem a povolenými cestami. Tím se task nepřebírá, neschvaluje ani nespouští.
+Review musí pocházet z existující smyčky opravy tohoto úkolu; cizí schválený commit nelze jen připnout.
+Inspekce čte aktuální stav review/B7 a aktuální hash B7 politiky; ztracená evidence neznamená PASS.
+Inspektor považuje nenalezené záznamy po retenci za chybějící důkazy, nikdy za hotový výsledek.
+Aktivní dispatch a jeho dedupe/retence z předchozích sekcí nejsou součástí kroku 1.
