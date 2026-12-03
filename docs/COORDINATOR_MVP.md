@@ -130,7 +130,10 @@ Oprava je fix task s původním textem a přesnými cestami. Vždy dál potřebu
 a lidské povolení jednoho zápisového pokusu. Následující krok vychází z ověřeného commitu předchozího.
 Při `fix_record_result` autor sám založí review; koordinátor dodá pouze zaznamenanou identitu recenzenta
 a původní review base. Reviewer není `coordinator` a koordinátor za něj nikdy neuděluje verdikt.
-Recenzent dostane samostatný read-only task pro přesný review/SHA. C2 a limit opravných kol zůstávají původní.
+Od druhého kroku je review kumulativní: implementace vychází z předchozího přijatého commitu,
+ale review i B7 posuzují celý rozdíl proti původnímu základu plánu.
+Recenzent dostane samostatný read-only task pro přesný review/SHA bez automatického nájmu repozitáře.
+C2 a limit opravných kol zůstávají původní.
 
 B7 se zařadí až po schválení review, přes běžnou quality frontu. Přerušené/odmítnuté kontroly
 se automaticky znovu nezařazují; potřebují dosavadní explicitní kontrolu/retry, případně ruční navázání důkazů.
@@ -146,3 +149,6 @@ Historie plánů zatím nemá automatické mazání; při růstu bude potřeba e
 Rollback: `enabled=false` nebo odebrat hash ze souboru politiky. Tím skončí nové předávání;
 existující úkoly se samy neruší, jejich zastavení/pauza zůstává samostatnou lidskou akcí.
 Živá aktivace, nasazení a restart brokeru vyžadují zvláštní souhlas Michala.
+
+Izolovaný pilot z 3. 12. používá skutečný broker a B7 runner nad umělým projektem;
+[výsledky, opakování a meze důkazu](COORDINATOR_PILOT_2026-12-03.md).

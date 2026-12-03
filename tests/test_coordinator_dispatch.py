@@ -90,6 +90,10 @@ def test_two_steps_dispatch_review_quality_then_chain_the_commit(fixture):
     reviews = [j for j in store.jobs("codex") if j["kind"] == "task"]
     assert len(reviews) == 1 and reviews[0]["agent"] == "coordinator"
     assert f"Review #{rid}" in reviews[0]["text"] and head in reviews[0]["text"]
+    delivery = store.lease_next("codex", start=True)
+    assert delivery.message_id == reviews[0]["id"]
+    assert not [c for c in store.claims() if c.agent == "codex"]
+    assert store.complete(delivery.message_id, "codex", delivery.lease_token, "succeeded", "TEST ONLY reviewed")
     store._coordinator_sweep()
     assert len([j for j in store.jobs("codex") if j["kind"] == "task"]) == 1
     store.review_verdict("codex", rid, "approved", head, security="pass", reviewer_findings=[])
