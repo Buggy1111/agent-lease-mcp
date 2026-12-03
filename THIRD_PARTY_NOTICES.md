@@ -6,10 +6,10 @@ under its own license. This list is informational.
 
 **Scope:** the full resolved runtime closure of `agent-lease-mcp` (including extras such as
 `fastmcp-slim[client,server]`, `py-key-value-aio[filetree,keyring,memory]` and `pydantic[email]`),
-computed on 2. 12. 2026 from installed package metadata of the deployed runtime on CPython 3.13.18,
-Linux x86_64: **68 distributions**. Other platforms or Python versions may resolve a different set.
-License names are SPDX-normalised from metadata; the generic "BSD License" entries (authlib, httpx,
-joserfc, pyperclip) were checked against their bundled license text (BSD-3-Clause).
+computed on 4. 12. 2026 (FastMCP 4.2.6 / mcp 2.3.0, MCP 2026-07-28) from installed package metadata of an environment installed exactly from `uv.lock` on CPython 3.13.18,
+Linux x86_64: **62 distributions**. Other platforms or Python versions may resolve a different set.
+License names are SPDX-normalised from metadata; the generic "BSD License" entries (authlib, joserfc,
+pyperclip) were checked against their bundled license text (BSD-3-Clause).
 
 | Package | Version | License |
 |---|---|---|
@@ -26,38 +26,32 @@ joserfc, pyperclip) were checked against their bundled license text (BSD-3-Claus
 | click | 8.5.0 | BSD-3-Clause |
 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause |
 | cyclopts | 4.25.2 | Apache-2.0 |
-| dnspython | 2.9.1 | ISC |
+| dnspython | 2.9.2 | ISC |
 | docstring-parser | 0.18.0 | MIT |
 | email-validator | 2.3.0 | Unlicense |
 | exceptiongroup | 1.3.1 | MIT |
-| fastmcp | 3.4.10 | Apache-2.0 |
-| fastmcp-slim | 3.4.10 | Apache-2.0 |
+| fastmcp | 4.2.6 | Apache-2.0 |
+| fastmcp-slim | 4.2.6 | Apache-2.0 |
 | griffelib | 2.3.0 | ISC |
 | h11 | 0.16.0 | MIT |
-| httpcore | 1.0.9 | BSD-3-Clause |
-| httpx | 0.28.1 | BSD-3-Clause |
-| httpx-sse | 0.4.3 | MIT |
+| httpcore2 | 2.17.1 | BSD-3-Clause |
+| httpx2 | 2.17.1 | BSD-3-Clause |
 | idna | 3.19 | BSD-3-Clause |
-| jaraco-classes | 3.4.0 | MIT |
-| jaraco-context | 6.1.2 | MIT |
-| jaraco-functools | 4.6.0 | MIT |
-| jeepney | 0.9.0 | MIT |
 | joserfc | 1.7.7 | BSD-3-Clause |
 | jsonref | 1.1.0 | MIT |
 | jsonschema | 4.26.0 | MIT |
 | jsonschema-path | 0.5.0 | Apache-2.0 |
 | jsonschema-specifications | 2025.9.1 | MIT |
-| keyring | 25.7.0 | MIT |
 | markdown-it-py | 4.2.0 | MIT |
-| mcp | 1.30.0 | MIT |
+| mcp | 2.3.0 | MIT |
+| mcp-types | 2.3.0 | MIT |
 | mdurl | 0.1.2 | MIT |
-| more-itertools | 11.1.0 | MIT |
-| openapi-pydantic | 0.5.1 | MIT |
+| openapi-pydantic | 0.6.0 | MIT |
 | opentelemetry-api | 1.45.2 | Apache-2.0 |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause |
 | pathable | 0.6.0 | Apache-2.0 |
 | platformdirs | 4.11.8 | MIT |
-| py-key-value-aio | 0.4.5 | Apache-2.0 |
+| py-key-value-aio | 0.5.0 | Apache-2.0 |
 | pycparser | 3.0 | BSD-3-Clause |
 | pydantic | 2.13.5 | MIT |
 | pydantic-core | 2.46.5 | MIT |
@@ -72,12 +66,12 @@ joserfc, pyperclip) were checked against their bundled license text (BSD-3-Claus
 | rich | 15.0.0 | MIT |
 | rich-rst | 2.1.0 | MIT |
 | rpds-py | 2026.6.3 | MIT |
-| secretstorage | 3.5.0 | BSD-3-Clause |
 | sse-starlette | 3.4.11 | BSD-3-Clause |
 | starlette | 1.6.0 | BSD-3-Clause |
+| truststore | 0.10.5 | MIT |
 | typing-extensions | 4.16.0 | PSF-2.0 |
 | typing-inspection | 0.4.4 | MIT |
-| uncalled-for | 0.4.0 | MIT |
+| uncalled-for | 0.6.4 | MIT |
 | uvicorn | 0.52.4 | BSD-3-Clause |
 | watchfiles | 1.2.0 | MIT |
 | websockets | 17.1 | BSD-3-Clause |
