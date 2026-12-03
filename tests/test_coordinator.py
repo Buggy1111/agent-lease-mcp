@@ -64,6 +64,7 @@ def test_draft_is_immutable_deduplicated_and_survives_restart(fixture):
     lambda p: p.update(enabled=True), lambda p: p["steps"][0].update(reviewer="claude-code"),
     lambda p: p["steps"][0].update(allowed=["../escape"]),
     lambda p: p["steps"][0].update(agent="michal"),
+    lambda p: p["steps"][0].update(reviewer="coordinator"),
     lambda p: p["steps"][0].update(text="x" * (MAX_TEXT_CHARS + 1)),
 ])
 def test_invalid_or_privileged_plan_is_refused(fixture, change):

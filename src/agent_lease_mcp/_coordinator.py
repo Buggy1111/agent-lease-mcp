@@ -96,6 +96,8 @@ class CoordinatorMixin:
                 self._check_review_agent(name)
             if step["agent"] == step["reviewer"]:
                 raise ValueError("Step reviewer must differ from its author")
+            if "coordinator" in (step["agent"], step["reviewer"]):
+                raise ValueError("The coordinator cannot execute or review its own delegated work")
             if not isinstance(step["text"], str) or not step["text"].strip():
                 raise ValueError("Step text must not be empty")
             if not isinstance(step["allowed"], list):
