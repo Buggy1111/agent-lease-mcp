@@ -5,11 +5,12 @@ language = "python"
 # creation; the operator must pin build+hatchling and their dependencies.
 # Testy běží jednou pod coverage.py: stejný příkaz pro tests i coverage = jeden běh, výsledek
 # testů, pokrytí i CRAP (3. 12. 2026). Operátor musí připnout coverage + lizard do site.
+# Wrapper leží v .agent-lease/, takže každá jeho změna je chráněná cesta (lidské schválení).
 [checks.tests]
-command = ["python", "scripts/coverage_pipeline.py"]
+command = ["python", ".agent-lease/coverage_pipeline.py"]
 
 [checks.coverage]
-command = ["python", "scripts/coverage_pipeline.py"]
+command = ["python", ".agent-lease/coverage_pipeline.py"]
 
 [checks.lint]
 command = ["python", "-m", "ruff", "check", "src", "tests"]

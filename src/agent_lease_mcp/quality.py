@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shlex
 import tomllib
 from dataclasses import dataclass
 from enum import Enum
@@ -214,7 +213,12 @@ def _configuration(raw: bytes | None) -> dict:
 
 
 def policy_path(path: str) -> bool:
-    """Conservative filename guard; semantic test weakening still needs independent review."""
+    """Conservative filename guard; semantic test weakening still needs independent review.
+
+    Soubory, které kontroly spouštějí (wrappery testů), patří do `.agent-lease/`: celá složka je
+    chráněná. Statické rozebírání shellových příkazů a skriptů neděláme (review #92: cd, env, $(),
+    volby s hodnotou … je nelze spolehlivě uzavřít); nepřímé spuštění jiných souborů hlídá B6 review.
+    """
     name = PurePosixPath(path.lower())
     if any(part in {"test", "tests", "__tests__", ".github", ".circleci", ".agent-lease",
                     "security", ".semgrep", "node_modules"} for part in name.parts):
@@ -241,9 +245,7 @@ def policy_path(path: str) -> bool:
 
 
 def _changed_policy(root: str, head: str, base: str,
-                    tool_modules: frozenset[str] = frozenset(),
-                    command_files: frozenset[str] = frozenset(),
-                    command_prefixes: frozenset[str] = frozenset()) -> tuple[str, ...]:
+                    tool_modules: frozenset[str] = frozenset()) -> tuple[str, ...]:
     if base:
         output = _git_hardened(Path(root), "diff", "--name-only", "-z", "--no-ext-diff",
                                "--no-textconv", "--no-renames", base, head, "--")
@@ -253,86 +255,8 @@ def _changed_policy(root: str, head: str, base: str,
     if output is None or len(output) > 4 * 1024 * 1024:
         raise ValueError("Cannot establish the quality policy diff")
     paths = [path.decode("utf-8", "surrogateescape") for path in output.split(b"\0") if path]
-    return tuple(sorted(path for path in paths if policy_path(path) or path in command_files
-                        or any(path == p or path.startswith(p + "/") for p in command_prefixes)
+    return tuple(sorted(path for path in paths if policy_path(path)
                         or PurePosixPath(path).parts[0].split(".")[0] in tool_modules))
-
-
-_INTERPRETERS = {"node", "sh", "bash", "dash", "zsh", "deno", "bun", "tsx", "ts-node", "perl", "ruby"}
-_OPERATOR_CHARS = set(";&|()<>")
-
-
-def _segments(commands: list[tuple[str, ...]], bodies: list[str]) -> list[list[str]]:
-    """Příkazy kontrol a těla package.json skriptů rozdělená na jednotlivé shellové příkazy."""
-    segments = [list(command) for command in commands]
-    for body in bodies:
-        lexer = shlex.shlex(body, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        try:
-            tokens = list(lexer)
-        except ValueError:   # neuzavřené uvozovky: hrubé dělení, ať nic neproklouzne
-            tokens = re.split(r"[\s;&|()<>'\"`\\]+", body)
-        segment: list[str] = []
-        for token in tokens:
-            if token and set(token) <= _OPERATOR_CHARS:
-                segments.append(segment)
-                segment = []
-            elif token:
-                segment.append(token)
-        segments.append(segment)
-    return [segment for segment in segments if segment][:256]
-
-
-def _repo_path(token: str) -> str | None:
-    path = PurePosixPath(token)
-    if not token or token.startswith("-") or path.is_absolute() or ".." in path.parts or len(token) > 1024:
-        return None
-    name = path.as_posix()   # odstraní ./ a zdvojená lomítka
-    return None if name in {".", ""} else name
-
-
-def _command_guards(root: str, commits: tuple[str, ...], segments: list[list[str]]
-                    ) -> tuple[frozenset[str], frozenset[str]]:
-    """(soubory, prefixy), které kontrola spouští. Vstupní bod interpretu (python x, node dir) se hlídá
-    jako prefix: soubor i celý adresář (__main__.py, index.js). Ostatní argumenty se hlídají, jsou-li na
-    schváleném základu NEBO v novém commitu souborem či symlinkem; adresáře jako data linterů ne.
-    Nejasná položka se hlídá (fail closed). Review #92."""
-    files: set[str] = set()
-    prefixes: set[str] = set()
-    for segment in segments:
-        while segment and "=" in segment[0] and not segment[0].startswith("="):
-            segment = segment[1:]   # FOO=1 node x.js
-        if not segment:
-            continue
-        program = PurePosixPath(segment[0]).name
-        if "/" in segment[0] and (own := _repo_path(segment[0])):
-            prefixes.add(own)   # ./run.sh
-        if program.startswith("python") or program in _INTERPRETERS:
-            for arg in segment[1:]:
-                if arg in {"-m", "-c", "-e", "--eval", "--print", "-p"}:
-                    break   # modul nebo inline kód: žádný soubor
-                if not arg.startswith("-"):
-                    if entry := _repo_path(arg):
-                        prefixes.add(entry)
-                    break
-        for arg in segment[1:]:
-            name = _repo_path(arg)
-            if name is None or "=" in arg:
-                continue
-            for commit in commits:
-                output = _git_hardened(Path(root), "ls-tree", "-z", commit, "--", name)
-                if not output:
-                    continue
-                entries = output.rstrip(b"\0").split(b"\0")
-                try:
-                    (info, listed), = (entry.split(b"\t", 1) for entry in entries)
-                    _mode, kind, _ = info.split(b" ")
-                except ValueError:
-                    files.add(name)
-                    continue
-                if kind != b"tree" or listed.decode("utf-8", "surrogateescape") != name:
-                    files.add(name)
-    return frozenset(files), frozenset(prefixes)
 
 
 def inspect_repository(repo: str | Path, commit: str = "HEAD", base: str | None = None,
@@ -442,18 +366,8 @@ def inspect_repository(repo: str | Path, commit: str = "HEAD", base: str | None 
     for command, _ in commands.values():
         if "-m" in command and command.index("-m") + 1 < len(command):
             tool_modules.add(command[command.index("-m") + 1].split(".")[0])
-    # Soubor, který příkaz kontroly spouští (třeba scripts/coverage_pipeline.py), je stejně citlivý
-    # jako samotná konfigurace: jeho oslabení vyžaduje lidské schválení (review #92).
-    bodies = []
-    if language in {"javascript", "typescript"}:
-        bodies = [scripts.get(command[-1], "") for command, _ in commands.values()
-                  if len(command) == 3 and command[1] == "run"]
-    command_files, command_prefixes = _command_guards(
-        root, tuple(dict.fromkeys((head, policy_base or base_sha))),
-        _segments([command for command, _ in commands.values()], bodies))
     guarded = (() if policy_base == head else
-               _changed_policy(root, head, policy_base or base_sha, frozenset(tool_modules), command_files,
-                               command_prefixes))
+               _changed_policy(root, head, policy_base or base_sha, frozenset(tool_modules)))
     return Inspection(root, head, base_sha, language, manager, dirty, enabled, tuple(checks),
                       guarded, tuple(problems), tuple(tools), config_digest, policy_base)
 
