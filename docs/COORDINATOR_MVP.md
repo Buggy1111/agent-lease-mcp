@@ -1,6 +1,7 @@
 # Koordinátor – návrh MVP (bod 17)
 
-2. 12. 2026, Nox. Návrh pro review Ady, základ `e21b491`. Nic z tohoto dokumentu není zatím implementované ani aktivované.
+2. 12. 2026, Nox. Původní návrh pro review Ady, základ `e21b491`. Implementace kroků 1 a 2
+z 3. 12. je popsána níže; živá aktivace neproběhla a výchozí stav zůstává vypnuto.
 
 ## Účel a rozsah
 
