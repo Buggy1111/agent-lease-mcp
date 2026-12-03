@@ -205,8 +205,11 @@ class FixLoopMixin:
         if sender == agent or sender.lower() in reserved_names(self.db_path):
             return None
         title = (fix["text"].strip().splitlines() or ["oprava"])[0][:80]
-        review = self.review_open(agent, fix["repo"], f"oprava #{message_id}: {title}", reviewer=sender,
-                                  base_commit=fix["base_commit"], head_commit=commit, secret_findings=[])
+        context = self._coordinator_review_context(message_id) if sender == "coordinator" else None
+        reviewer = context["reviewer"] if context else sender
+        base = context["base"] if context else fix["base_commit"]
+        review = self.review_open(agent, fix["repo"], f"oprava #{message_id}: {title}", reviewer=reviewer,
+                                  base_commit=base, head_commit=commit, secret_findings=[])
         with self._connect() as con:
             con.execute("INSERT OR REPLACE INTO fix_loops(message_id, review_id, round, origin_text) "
                         "VALUES(?,?,0,?)", (int(message_id), review["id"], fix["text"]))

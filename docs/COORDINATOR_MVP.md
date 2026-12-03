@@ -81,7 +81,8 @@ chybějící B7 a předčasné Done neuzavřou plán; restart obnoví vazby, nik
 Rollback: vypnout vyhodnocování plánů politikou. Zachovat audit, tabulky i existující úkoly;
 nic automaticky nerušit, nemazat ani nepřesouvat. Návrat ke koordinaci přes dosavadní send/jobs/review.
 
-Tento návrh nedokazuje funkčnost bodu 17. Implementace a pilot jsou další kroky po jeho review.
+Návrh sám nedokazuje funkčnost bodu 17. Implementace a syntetická akceptace jsou popsány níže;
+ostré zapnutí zůstává samostatným krokem vlastníka.
 
 ## Krok 1: neaktivní návrhy a inspekce
 
@@ -89,7 +90,8 @@ Tento návrh nedokazuje funkčnost bodu 17. Implementace a pilot jsou další kr
 Každý krok má `agent`, `reviewer`, `text`, `allowed` (relativní cesty); recenzent se liší od autora kroku.
 Opakování stejného normalizovaného plánu stejným vlastníkem vrátí stejné ID/hash.
 `coordinator show ID` ukáže draft; `coordinator inspect ID` pouze vyhodnotí dostupné důkazy.
-Výsledek má vždy `state=draft`, `dispatch_enabled=false` a `inspection_only=true` u inspekce.
+Bez platné operátorské politiky má výsledek `state=draft`, `dispatch_enabled=false`;
+samotná inspekce má vždy `inspection_only=true` a nic nespouští.
 `evidence_status=done` označuje jen shodu již existujících důkazů, nikoli spuštění plánu.
 
 Vlastník může navázat vlastní existující fix task přes `coordinator bind ID STEP --task TASK`
@@ -99,3 +101,47 @@ Review musí pocházet z existující smyčky opravy tohoto úkolu; cizí schvá
 Inspekce čte aktuální stav review/B7 a aktuální hash B7 politiky; ztracená evidence neznamená PASS.
 Inspektor považuje nenalezené záznamy po retenci za chybějící důkazy, nikdy za hotový výsledek.
 Aktivní dispatch a jeho dedupe/retence z předchozích sekcí nejsou součástí kroku 1.
+
+## Krok 2: automatické předávání v existujícím brokeru
+
+Implementace přidává `_coordinator_dispatch.py`; brokerův stávající 15s sweep volá jeho vyhodnocení.
+Nevzniká další služba ani model. CLI inspekce zůstává pouze čtení.
+Automatické kroky mohou začít pouze pokud jsou splněné obě podmínky:
+
+1. Michal explicitně povolil identitu `coordinator` v `task_senders` brokeru.
+2. Soukromý soubor `coordinator.toml` vedle databáze (0600, vlastník procesu, bez symlinku)
+   obsahuje hash konkrétního neměnného plánu. Soubor nesmí ležet v cílovém repozitáři.
+
+Formát pro následné schválené zapnutí (tento soubor nebyl vytvořen v živé místnosti):
+
+```toml
+version = 1
+enabled = true
+plans = ["SEM_PATRI_PRESNY_64ZNAKOVY_HASH_Z_CREATE_NEBO_SHOW"]
+```
+
+Bez obou podmínek žádný sweep nic neodesílá. Pause, nedostupnost, limit nebo UNKNOWN stav znamenají čekání;
+koordinátor nepřepisuje jejich stav, neposílá placené sondy ani nemění adresáta.
+Mezi kontrolou a zařazením může přijít pauza: samotné zařazení není start, existující lease/launch brány
+zůstávají rozhodující a během pauzy nic nezačnou vykonávat.
+
+Oprava je fix task s původním textem a přesnými cestami. Vždy dál potřebuje svou fix-runner politiku
+a lidské povolení jednoho zápisového pokusu. Následující krok vychází z ověřeného commitu předchozího.
+Při `fix_record_result` autor sám založí review; koordinátor dodá pouze zaznamenanou identitu recenzenta
+a původní review base. Reviewer není `coordinator` a koordinátor za něj nikdy neuděluje verdikt.
+Recenzent dostane samostatný read-only task pro přesný review/SHA. C2 a limit opravných kol zůstávají původní.
+
+B7 se zařadí až po schválení review, přes běžnou quality frontu. Přerušené/odmítnuté kontroly
+se automaticky znovu nezařazují; potřebují dosavadní explicitní kontrolu/retry, případně ruční navázání důkazů.
+FAIL/REVIEW, jiné SHA, jiný policy hash nebo chybějící evidence nikdy neposunou další krok.
+`state=done` vznikne pouze pro aktivní plán se shodnými existujícími důkazy všech kroků.
+
+Dispatch intent a klíč odesílatele se uloží před send; po restartu se najde původní zpráva i při pádu
+před uložením ID. Fronta B7 se obnovuje i z mezery před uložením její vazby, bez resetu interrupted/refused.
+Souběžné sweeps serializuje neblokující soukromý flock. Zaznamenané, ale zmizelé odeslání se zadrží.
+Retence zachovává zprávy odkazované plány i všechny implementační/review intents, včetně mezery před uložením ID.
+Historie plánů zatím nemá automatické mazání; při růstu bude potřeba explicitní archivace, nikoli ztráta dedupe.
+
+Rollback: `enabled=false` nebo odebrat hash ze souboru politiky. Tím skončí nové předávání;
+existující úkoly se samy neruší, jejich zastavení/pauza zůstává samostatnou lidskou akcí.
+Živá aktivace, nasazení a restart brokeru vyžadují zvláštní souhlas Michala.
