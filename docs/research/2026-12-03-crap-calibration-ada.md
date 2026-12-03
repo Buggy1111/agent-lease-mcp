@@ -31,10 +31,14 @@ Ada. Bez změny prahů a bez vynucování. CRAP v B7 zůstává jen signálem k 
 
 ## Co z toho plyne
 
-1. **Nejvyšší hodnoty jsou většinou artefakt měření, ne neotestovaný kód.** Na špičce jsou funkce,
-   které běží jen v podprocesech: dohled runneru B7 (`supervise`), `quality_namespace.main`,
-   `quality_collect.main`, `bridge.main`, `cgroup.__init__` nebo smyčka brokeru. Testy je spouštějí, ale
-   coverage.py bez měření podprocesů je nevidí (pokrytí kolem 0 %), takže CRAP vychází v řádu stovek.
+1. **Nejvyšší hodnoty nevznikají jen chybou měření (review #85).** Ve špičce jsou tři skupiny:
+   - Kód B7 runneru (`supervise`, `run_quality`, `verify_limits`, `load_policy`) běží v rodičovském
+     procesu, ale jeho E2E testy se v běžné sadě přeskakují: 36 testů v `test_quality_runner_e2e.py`
+     potřebuje výslovně zapnutý offline sandbox. Nízké pokrytí je tedy skutečně neprovedený test
+     v tomto běhu, ne artefakt.
+   - Vstupní body podprocesů (`quality_namespace.main`, `quality_collect.main`, `bridge.main`, smyčka
+     brokeru) coverage bez měření podprocesů nevidí, i když je testy spouštějí. Tady jde o artefakt.
+   - Podíl obou skupin na 40 funkcích nad prahem jsem nerozdělovala, takže převaha artefaktů není prokázaná.
 2. Skutečně složité a přitom slušně pokryté jsou `cli.main` (CC 124, 74 %), `bridge.step` (CC 98, 88 %)
    a `quality_runner.load_policy` (CC 50, 63 %). U nich je vysoký CRAP oprávněný signál k rozdělení.
    Souvisí s pravidlem nejvýš 800 řádků.
