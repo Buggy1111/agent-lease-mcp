@@ -25,6 +25,8 @@ from ._availability import AvailabilityMixin
 from ._claims import ClaimsMixin
 from ._coordinator import SCHEMA as COORDINATOR_SCHEMA
 from ._coordinator import CoordinatorMixin
+from ._coordinator_dispatch import SCHEMA as COORD_DISPATCH_SCHEMA
+from ._coordinator_dispatch import CoordinatorDispatchMixin
 from ._deliveries import DeliveriesMixin
 from ._fix_tasks import SCHEMA as FIX_SCHEMA
 from ._fix_tasks import FixLoopMixin, FixTasksMixin
@@ -295,7 +297,7 @@ CREATE TABLE IF NOT EXISTS quality_policy_approvals (
 
 class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, ReviewsMixin,
             QualityRunsMixin, QualityQueueMixin, KnowledgeMixin, UsageMixin, FixTasksMixin, FixLoopMixin,
-            ResearchMixin, CoordinatorMixin):
+            ResearchMixin, CoordinatorMixin, CoordinatorDispatchMixin):
     def __init__(self, db_path: Path | None = None, *, settings: Settings | None = None) -> None:
         """
         `db_path` je poziční schválně — to je to, co chce volající z testu i
@@ -325,6 +327,7 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
             con.executescript(FIX_SCHEMA)
             con.executescript(RESEARCH_SCHEMA)
             con.executescript(COORDINATOR_SCHEMA)
+            con.executescript(COORD_DISPATCH_SCHEMA)
             # Migrace = PRAGMA + ALTER. Souběžné Store() by jinak oba viděli chybějící
             # sloupec a druhý ALTER by spadl (duplicate column). Zámek až po
             # executescript, ten otevřenou transakci sám commitne.
@@ -570,11 +573,15 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
         cutoff = time.time() - days * 86400
         with self._connect() as con:
             con.execute("BEGIN IMMEDIATE")
+            # shortcut: retain plan-linked messages; add explicit archival when completed plans need pruning.
             doomed = [
                 r["id"] for r in con.execute(
                     "SELECT id FROM messages m WHERE sent_at < ? AND NOT (m.kind = 'task' "
                     "AND EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id = m.id AND "
-                    f"d.state IN {sql_in(UNFINISHED_TASK)}))",
+                    f"d.state IN {sql_in(UNFINISHED_TASK)})) "
+                    "AND NOT EXISTS (SELECT 1 FROM coord_steps c WHERE c.task_id=m.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM coord_dispatch c WHERE c.task_id=m.id "
+                    "OR (m.agent='coordinator' AND c.dedupe_key=m.dedupe_key))",
                     (cutoff,),
                 )
             ]
