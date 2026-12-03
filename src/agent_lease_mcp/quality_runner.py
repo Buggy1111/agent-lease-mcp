@@ -125,7 +125,8 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
     raw = policy_bytes(db_path)
     try:
         policy = tomllib.loads(raw.decode())
-        if (set(policy) - {"version", "enabled", "automatic", "repositories", "policy_bases", "mounts", "tools", "timeout_seconds"}
+        if (set(policy) - {"version", "enabled", "automatic", "repositories", "policy_bases", "mounts", "tools", "timeout_seconds",
+                                 "crap_accepted_review"}
                 or policy.get("version") != 1 or type(policy.get("version")) is not int
                 or policy.get("enabled") is not True):
             raise ValueError
@@ -141,6 +142,10 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
         if not isinstance(policy_base, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", policy_base):
             raise ValueError
         if type(timeout) is not int or not 1 <= timeout <= 600:
+            raise ValueError
+        # Přijatý dluh CRAP (operátor): REVIEW jen když rizikových funkcí přibude (3. 12. 2026).
+        crap_accepted = policy.get("crap_accepted_review", 0)
+        if type(crap_accepted) is not int or not 0 <= crap_accepted <= 10000:
             raise ValueError
         if len(policy.get("mounts", {})) > 8 or len(policy["tools"]) > 32:
             raise ValueError
@@ -186,7 +191,7 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise SetupRequired("Runner policy is invalid, project is not allowed, or a tool pin changed.") from None
     return {"mounts": mounts, "tools": tools, "timeout": timeout,
-            "policy_base": policy_base,
+            "policy_base": policy_base, "crap_accepted": crap_accepted,
             "sha256": hashlib.sha256(raw).hexdigest()}
 
 
@@ -270,6 +275,31 @@ def sandbox_argv(work: Path, bins: Path, policy: dict, command: tuple[str, ...],
             "--", "/bin/sh", "-c", '/usr/bin/cp -R --no-preserve=ownership,mode /snapshot/. /work/ && exec "$@"',
             "quality", "/usr/bin/python3", "-I", "-S", "-B", "/tools/collector.py", "__QUALITY_METRICS_FD__",
             "coverage" if collect_metrics else "none", *command]
+
+
+def run_checks(commands, can_continue, run_one) -> list:
+    """Spustí kontroly v pořadí. Stejný příkaz pro tests i coverage poběží jen jednou pod měřením
+    (limit úlohy 720 s); výsledek se použije pro obě, metrika jen pro coverage (3. 12. 2026)."""
+    tests_command = next((c.command for c in commands if c.name == "tests"), None)
+    shared = tests_command is not None and any(c.name == "coverage" and c.command == tests_command
+                                               for c in commands)
+    observations, measured = [], None
+    for check in commands:
+        if observations and not can_continue():
+            observations[-1] = replace(observations[-1], interrupted=True)
+            break
+        if shared and check.name in {"tests", "coverage"} and measured is not None:
+            result = measured
+        else:
+            collect = check.name == "coverage" or (shared and check.name == "tests")
+            result = run_one(check.command, collect, "coverage" if collect else check.name)
+            if collect and shared:
+                measured = result
+        result = replace(result, check=check.name, metrics=result.metrics if check.name == "coverage" else None)
+        observations.append(result)
+        if result.interrupted or result.output_limited or result.timed_out:
+            break
+    return observations
 
 
 def command_cgroup() -> CommandCgroup:
@@ -451,21 +481,15 @@ def run_quality(store, agent: str, repo: str, commit: str = "HEAD", base: str | 
                                         name="tests", timeout=5, can_continue=can_continue, store=store)
                     if tested.exit_code != 0 or tested.timed_out or tested.interrupted:
                         raise SetupRequired("A declared Python check module is missing from the pinned tool environment.")
-                for check in commands:
-                    if observations and not can_continue():
-                        observations[-1] = replace(observations[-1], interrupted=True)
-                        break
-                    attempted = True
-                    result = supervise(sandbox_argv(original, bins, policy, check.command,
-                                                    collect_metrics=check.name == "coverage"), name=check.name,
-                                       timeout=policy["timeout"], can_continue=can_continue, store=store)
-                    observations.append(result)
-                    if result.interrupted or result.output_limited or result.timed_out:
-                        break
+                attempted = bool(commands)
+                observations = run_checks(commands, can_continue, lambda command, collect, name: supervise(
+                    sandbox_argv(original, bins, policy, command, collect_metrics=collect), name=name,
+                    timeout=policy["timeout"], can_continue=can_continue, store=store))
                 return store._quality_record_run(agent, plan, tuple(observations),
                                                  execution_id=uuid.uuid4().hex, task_id=task_id,
                                                  branch=branch,
                                                  sandbox={"policy_sha256": policy["sha256"],
+                                                          "crap_accepted_review": policy["crap_accepted"],
                                                           "limits": limits, "network": "loopback_only"})
         finally:
             os.close(lock)

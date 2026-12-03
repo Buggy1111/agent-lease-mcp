@@ -164,7 +164,10 @@ class QualityRunsMixin:
                 check = replace(check, status=status, detail=detail)
             if check.name == "crap" and metric is not None:
                 if metric.crap_known:
-                    status = (Status.REVIEW if metric.crap_review else Status.NA if metric.crap_unknown else Status.PASS)
+                    accepted = (sandbox or {}).get("crap_accepted_review", 0)
+                    accepted = accepted if type(accepted) is int and 0 <= accepted <= 10000 else 0
+                    status = (Status.REVIEW if metric.crap_review > accepted
+                              else Status.NA if metric.crap_unknown else Status.PASS)
                     check = replace(check, status=status,
                                     detail="Python CRAP uses pinned Lizard and attributable coverage; report only.")
                 elif metric.crap_unknown:
@@ -175,7 +178,9 @@ class QualityRunsMixin:
                 public["value"] = f"{100 * metric.covered / metric.total:.2f}% lines ({metric.covered}/{metric.total})"
             if check.name == "crap" and metric is not None and metric.crap_known:
                 public["value"] = (f"max {metric.crap_max_milli / 1000:.3f}; "
-                                   f"{metric.crap_known} measured, {metric.crap_review} REVIEW, {metric.crap_unknown} N/A")
+                                   f"{metric.crap_known} measured, {metric.crap_review} REVIEW, {metric.crap_unknown} N/A"
+                                   + (f", {(sandbox or {}).get('crap_accepted_review')} accepted"
+                                      if (sandbox or {}).get("crap_accepted_review") else ""))
             checks.append(public)
         # Explicit allowlist: Inspection.public() is a plan, never the stored run.
         evidence = {"repository": inspection.repository, "commit_sha": inspection.commit_sha,
