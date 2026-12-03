@@ -34,6 +34,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_coord_task ON coord_steps(plan_id, task_id
 """
 
 
+def _review_matches(plan, step, review, sha) -> bool:
+    return not (review["repo"] != plan["repo"] or review["base_commit"] != plan["base"]
+            or review["head_commit"] != sha or review["author"] != step["agent"]
+            or review["reviewer"] != step["reviewer"]
+            or review["verdict_by"] != step["reviewer"] or review["author"] == review["verdict_by"]
+            or review["state"] not in {"approved", "closed"} or review["verdict"] != "approved"
+            or review["verdict_commit"] != sha or review["security"] != "pass"
+            or review["security_by"] != review["verdict_by"] or review["scan_commit"] != sha
+            or review["secret_findings"] != [])
+
+
+def _b7_matches(plan, binding, review, run, sha, policy_sha) -> bool:
+    return not (run.get("kind") != "quality_run" or run.get("executed") is not True
+            or run.get("execution_status") != "completed" or run.get("overall_status") != "PASS"
+            or run.get("repository") != plan["repo"] or run.get("commit_sha") != sha
+            or (run.get("policy_base") or run.get("base_commit")) != plan["base"]
+            or run.get("review_id") != review["id"] or not policy_sha
+            or run.get("task_id") not in {None, binding["task_id"]}
+            or (run.get("sandbox") or {}).get("policy_sha256") != policy_sha)
+
+
 def evaluate_step(plan: dict, step: dict, binding: dict, task: dict | None,
                   review: dict | None, run: dict | None, policy_sha: str | None) -> dict:
     """Evaluate stored authorities, never answer text. This function performs no actions."""
@@ -49,24 +70,11 @@ def evaluate_step(plan: dict, step: dict, binding: dict, task: dict | None,
     sha = binding["commit_sha"]
     if not sha or review is None:
         return result("checking", "Exact-commit independent review is missing.")
-    if (review["repo"] != plan["repo"] or review["base_commit"] != plan["base"]
-            or review["head_commit"] != sha or review["author"] != step["agent"]
-            or review["reviewer"] != step["reviewer"]
-            or review["verdict_by"] != step["reviewer"] or review["author"] == review["verdict_by"]
-            or review["state"] not in {"approved", "closed"} or review["verdict"] != "approved"
-            or review["verdict_commit"] != sha or review["security"] != "pass"
-            or review["security_by"] != review["verdict_by"] or review["scan_commit"] != sha
-            or review["secret_findings"] != []):
+    if not _review_matches(plan, step, review, sha):
         return result("needs_review", "Review does not approve this exact scope and commit.")
     if run is None:
         return result("checking", "A recorded B7 run is missing.")
-    if (run.get("kind") != "quality_run" or run.get("executed") is not True
-            or run.get("execution_status") != "completed" or run.get("overall_status") != "PASS"
-            or run.get("repository") != plan["repo"] or run.get("commit_sha") != sha
-            or (run.get("policy_base") or run.get("base_commit")) != plan["base"]
-            or run.get("review_id") != review["id"] or not policy_sha
-            or run.get("task_id") not in {None, binding["task_id"]}
-            or (run.get("sandbox") or {}).get("policy_sha256") != policy_sha):
+    if not _b7_matches(plan, binding, review, run, sha, policy_sha):
         return result("needs_review", "B7 is incomplete, unsuccessful, stale, or bound to other evidence.")
     return result("done", "Existing task, independent review and current-policy B7 evidence agree.")
 
