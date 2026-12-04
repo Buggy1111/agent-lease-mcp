@@ -5,6 +5,17 @@ koordinátora (bez `paths`) a přidávají testy a dokumentaci; harness chaosu j
 Izolovaná DB a socket v `/tmp/alsoak`, syntetický agent `chaos-agent`, žádný model, žádná živá
 místnost, služba ani konfigurace.
 
+## Původ dokladů (doplnění po review #91)
+
+Raw stdout včetně závěrečného souhrnu a `exit 0`:
+`/home/buggy1111/dev/work/agent-lease-soak-60min-20261203/chaos_cg_60.log`.
+SHA-256: `91d1955df0a4a53ff4768b3785f17b0388b9d93610889ae64e487c8418fe02f3`.
+Soubor `chaos_cg_60.sha` vedle logu připíná zdrojový commit `f8cddae`.
+DB a efekty jsou v `/tmp/alsoak/agent-lease-chaos-bxccq7oh/`.
+Počty úkolů, stavů, efektů, karanténních efektů, spawn/limit událostí a integrita byly
+nezávisle znovu spočítané z DB a `effects.log`. Počty zabití a kontrola přeživších potomků
+v okamžiku pádů jsou pozorování driveru uložená v raw stdout; samotná konečná DB je nedokládá.
+
 ## Běhy
 
 | Běh | Parametry | Výsledek |
