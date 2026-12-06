@@ -8,15 +8,18 @@
 **Nic z toho se neimplementuje bez Michalova schválení.** Každá fáze = samostatné commity s testy,
 review druhým agentem, nasazení až po zelených testech.
 
-> **Aktuální stav (20. 11. 2026 odpoledne):** runtime `02398e1`; nasazené jsou dosud implementované
-> části fází A–D, **celý plán A–D dokončený není**. Fázi B uzavřel Michal 11. 11.
-> ([schválení](PHASE_B_OWNER_APPROVAL_2026-11-11.md)). **Zapnuto 20. 11.** ([záznam](PHASE_BCD_ACTIVATION_RECORD_2026-11-20.md)):
-> Quality Gate B7 s automatickým zařazováním (repo agent-lease-mcp; GitHub branch protection není),
-> autonomní režim C (Michal přepnul 15:33; každou zápisovou opravu povoluje ve webu), výzkumný tým
-> D3–D7 (jen Claude Code, mez 400k tokenů, kopie repozitáře jen pro čtení). Web se spouští na
-> vyžádání (`agent-lease web --open`). D12/D13 a katalog schopností jsou jen omezené piloty
-> (bez plného A/B měření a plné vizuální akceptace D13). Otevřené: plný restart Windows (A11), známá omezení
-> A5/A9/A10 vůči procesům stejného uživatele. Níže je původní plán; věty o „otevřené B“ jsou historické.
+> **Aktuální stav (6. 12. 2026):** nasazený runtime `c9106cb`, 70 Python souborů
+> shodných s main. Celá roadmapa dokončená není. B uzavřel Michal 11. 11.,
+> B7 a C mají pozdější aktivaci; staré podmínky níže jsou historie návrhu.
+> GitHub main má protected=true a čtyři required checks pro neadministrátory.
+> Koordinátor je implementovaný a periodický Python/TS crash/recovery prošel,
+> ale v živé místnosti není `coordinator.toml`. Syntetický 24h chaos prošel na
+> starším snapshotu; skutečná společná modelová akceptace a delší společný
+> náhodný chaos koordinátoru+B7 zbývají. Nové lokální opravy webu a retence
+> čekají na review a schválené nasazení. Plný Windows/logon start zůstává otevřený.
+> D12/D13 a katalog mají omezené piloty, ne úplné A/B měření. Detailní aktuální
+> fronta a [meze provozního ověření](test-results/2026-12-06-todo-status.md) jsou
+> v kořenovém [TODO](../TODO.md); tímto záznamem se nezapínají žádné funkce.
 
 ---
 
