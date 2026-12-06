@@ -36,7 +36,7 @@ def wait_for(predicate):
 
 
 @contextmanager
-def broker_process(settings, sock):
+def broker_process(settings, sock, *, periodic=False):
     env = {"PATH": os.defpath, "LANG": "C.UTF-8", "AGENT_NAME": "codex",
            "AGENT_LEASE_DB": str(settings.db_path), "AGENT_LEASE_HUMAN": "michal",
            "AGENT_LEASE_TASK_SENDERS": ",".join(sorted(settings.task_senders)),
@@ -45,8 +45,10 @@ def broker_process(settings, sock):
     code = ("import sys; from pathlib import Path; from agent_lease_mcp.broker import serve; "
             "from agent_lease_mcp.config import Settings; "
             "serve(Settings.from_env(),Path(sys.argv[1])).serve_forever()")
+    argv = ([sys.executable, "-m", "agent_lease_mcp.broker", "--socket", str(sock)] if periodic
+            else [sys.executable, "-c", code, str(sock)])
     with sock.with_suffix(".log").open("ab") as output:
-        proc = subprocess.Popen([sys.executable, "-c", code, str(sock)], env=env,
+        proc = subprocess.Popen(argv, env=env,
                                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
         try:
             wait_for(lambda: proc.poll() is not None or ping(sock, timeout=.2))
