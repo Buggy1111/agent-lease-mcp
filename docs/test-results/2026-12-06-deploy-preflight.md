@@ -64,7 +64,9 @@ leased/started, integrita a FK čisté.
 
 Rollback tak vrací předchozí funkce, včetně původních omezení webu a retence.
 Tato zkouška není skutečné přepnutí služeb ani restart klientských relací.
-Samostatný nový produkční runtime/venv zatím vytvořen nebyl.
+Původní preflight samostatný runtime nevytvářel. Po Michalově souhlasu vznikl
+oddělený testovací runtime v pracovní složce; viz [doplnění se souhlasem](2026-12-06-deployment-authorization.md).
+Provozní current ani služby se zatím nepřepnuly.
 
 ## Konkrétní postup pro pozdější schválené nasazení
 

@@ -13,7 +13,7 @@ Nové lokální změny čekají na nezávislé review a schválené nasazení; n
 | Karanténa ve webu | Lokálně hotový filtr Zadržené, starší zprávy, čitelné vysvětlení a lidské uvolnění chatu pro adresáta. [Ověření](docs/test-results/2026-12-06-web-quarantine.md). | Nezávislé review a schválené nasazení. |
 | „Pokračuj“ z webu | Lokálně opraveno: holé pokračuj se posílá jako zpráva, nikoli nový izolovaný úkol bez kontextu. [Ověření](docs/test-results/2026-12-06-web-continuation.md). | Nezávislé review a schválené nasazení. |
 | Retence a databáze | Lokálně opravena příčina osiřelých priorit/cest; fix/research evidence se zachovává. Oprava 57 FK ověřena na soukromé kopii bez změny zpráv či doručenek. [Ověření](docs/test-results/2026-12-06-retention-integrity.md). | Provozních 57 osiřelých indexů zůstává; údržba dat a nasazení až po schválení. Archivace hotových workflow je odložená. |
-| Kandidát nasazení | Offline wheel/sdist ze zdroje `f8489e5`, shoda 87 souborů, MCP/HTTP/broker smoke a návratová kompatibilita PASS. [Manifest a postup](docs/test-results/2026-12-06-deploy-preflight.md). | Hotovo pouze jako příprava: nejprve nezávislé review kódu #102 a podkladů, potom schválení konkrétního nasazení Michalem. Žádné přepnutí neproběhlo. |
+| Kandidát nasazení | Offline wheel/sdist ze zdroje `f8489e5`, shoda 87 souborů, MCP/HTTP/broker smoke a návratová kompatibilita PASS. [Manifest a postup](docs/test-results/2026-12-06-deploy-preflight.md). | Michal 6. 12. nasazení konkrétního kandidáta schválil; souhlas po review neopakovat. Čeká nezávislé review #102/#103. Oddělený runtime je připravený a ověřený, žádné přepnutí neproběhlo. |
 | Windows/WSL | Skutečný restart WSL PASS 6. 11.; aktuálně běží broker, oba bridge, wake i web. | Michal: plný restart Windows a kontrola automatického startu WSL, pak doctor. |
 | Budoucí rozšíření | D12/D13 a katalog mají omezené piloty. Ponytail/Graphify posudky hotové. | Plné A/B měření, další jazyky/projekty, CLI-Anything, nové skills a desktop jsou odložené; piloty či instalace vyžadují zvláštní schválení. Právní původ příspěvků potvrzuje vlastník. |
 
@@ -204,7 +204,7 @@ Zdroje: [System prompts](https://platform.claude.com/docs/en/release-notes/syste
 
 1. Dokončit lokální regrese a uchovat důkazy nových oprav; stav je nahoře.
 2. Po obnovení Adina limitu 8. 12. dokončit nezávislá review. Autor vlastní práci neschvaluje.
-3. Po review předložit konkrétní nasazení a samostatný úklid osiřelých indexů ke schválení Michalovi.
+3. Po review provést již Michalem schválené nasazení připraveného kandidáta po nové provozní kontrole. Samostatný úklid osiřelých indexů potřebuje vlastní schválení.
 4. S Michalem ověřit plný Windows/logon start a domluvit skutečnou společnou klientskou akceptaci.
 5. Další repozitáře a piloty řešit až po stabilním jádru. Jev a placené/external modely nezapínat automaticky.
 
