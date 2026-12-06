@@ -59,6 +59,18 @@ const server = http.createServer((req, res) => {
     await page.locator('#quarantineList button').click();
     await page.waitForFunction(() => document.querySelectorAll('#quarantineList .bubble').length === 0);
     assert.deepEqual(posts, [{path: '/api/approve', body: {id: 2, to: 'codex', reason: 'TEST ONLY checked'}}]);
+    await page.locator('#kindSeg [data-kind="task"]').click();
+    assert.match(await page.locator('#hint').textContent(), /bez kontextu/);
+    await page.locator('#to').selectOption('codex');
+    await page.locator('#text').fill('pokračuj');
+    await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/send')), page.locator('#sendBtn').click()]);
+    await page.waitForFunction(() => document.getElementById('hint').textContent.includes('odesláno jako zpráva'));
+    assert.deepEqual(posts.at(-1), {path: '/api/send', body: {text: 'pokračuj', kind: 'chat', to: 'codex'}});
+    await page.locator('#kindSeg [data-kind="task"]').click();
+    await page.locator('#text').fill('TEST ONLY Ověř testy v /TEST-ONLY/repo');
+    await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/send')), page.locator('#sendBtn').click()]);
+    await page.waitForFunction(() => document.getElementById('text').value === '');
+    assert.equal(posts.at(-1).body.kind, 'task', 'concrete tasks must keep their execution intent');
     await page.locator('#search').fill('');
     await page.setViewportSize({width: 390, height: 844});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -67,6 +79,6 @@ const server = http.createServer((req, res) => {
     assert.equal(await page.locator('#feed').isVisible(), true);
     assert.equal(await page.evaluate(() => window.injected), undefined);
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
-    console.log('QUARANTINE PASS: visible, older messages, search, approval, blank reason, XSS, mobile');
+    console.log('QUARANTINE PASS: visible, older messages, search, approval, blank reason, XSS, mobile, continuation routing');
   } finally { await browser.close(); for (const stream of streams) stream.end(); server.close(); }
 })().catch(err => { console.error(err); server.closeAllConnections(); server.close(); process.exitCode = 1; });

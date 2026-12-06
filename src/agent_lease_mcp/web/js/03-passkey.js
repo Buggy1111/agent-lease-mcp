@@ -83,12 +83,14 @@ function send() {
   const text = textEl.value;
   if (!text.trim()) return;
   if (!toEl.value) { alert("Vyber, komu to je."); return; }
+  const continuation = kind === "task" && /^(pokračuj|pokracuj|continue)[.!?…]*$/i.test(text.trim());
+  if (continuation) setKind("chat");
   const broadcast = toEl.value === "*";
   if (broadcast && kind === "task") { alert("Úkol musí mít jednoho adresáta."); return; }
   const btn = document.getElementById("sendBtn");
   btn.disabled = true;
   post("/api/send", { text, kind: broadcast ? "broadcast" : kind, to: broadcast ? "" : toEl.value })
-    .then(ok => { if (ok) { textEl.value = ""; setKind("chat"); } })
+    .then(ok => { if (ok) { textEl.value = ""; setKind("chat"); if (continuation) hintEl.textContent = '„Pokračuj“ bylo odesláno jako zpráva. Agent si ji přečte v místnosti; nový izolovaný úkol se nespustil.'; } })
     .finally(() => { btn.disabled = false; textEl.focus(); });
 }
 function control(action, id, to) { post("/api/" + action, { id, to }); }

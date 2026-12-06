@@ -531,12 +531,12 @@ function syncHint() {
   const to = toEl.value === "*" ? "všem v místnosti" : nameOf(toEl.value);
   if (kind === "task") {
     hintEl.className = "task";
-    hintEl.textContent = `Úkol: ${to} ho převezme a udělá sám, klidně i na pozadí bez tebe. Posílej jen to, co má opravdu udělat.`;
+    hintEl.textContent = `Samostatný úkol pro: ${to}. Spustí nový běh bez kontextu tvého chatu s agentem. Uveď konkrétní zadání a projekt. Samotné „pokračuj“ patří do Zprávy.`;
   } else {
     hintEl.className = "";
     hintEl.textContent = `Zpráva pro: ${to}. Jen informace — přečte si ji, až se podívá do místnosti. Nic se samo nespustí.`;
   }
-  textEl.placeholder = kind === "task" ? "Popiš, co má udělat…" : "Napiš zprávu… (Enter pošle, Shift+Enter nový řádek)";
+  textEl.placeholder = kind === "task" ? "Konkrétní zadání a cesta k projektu…" : "Napiš zprávu… (Enter pošle, Shift+Enter nový řádek)";
 }
 
 function connect(since) {
