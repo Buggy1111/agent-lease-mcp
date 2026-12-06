@@ -573,7 +573,7 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
         cutoff = time.time() - days * 86400
         with self._connect() as con:
             con.execute("BEGIN IMMEDIATE")
-            # shortcut: retain plan-linked messages; add explicit archival when completed plans need pruning.
+            # shortcut: retain workflow-linked messages; add explicit archival before pruning workflow evidence.
             doomed = [
                 r["id"] for r in con.execute(
                     "SELECT id FROM messages m WHERE sent_at < ? AND NOT (m.kind = 'task' "
@@ -581,7 +581,11 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
                     f"d.state IN {sql_in(UNFINISHED_TASK)})) "
                     "AND NOT EXISTS (SELECT 1 FROM coord_steps c WHERE c.task_id=m.id) "
                     "AND NOT EXISTS (SELECT 1 FROM coord_dispatch c WHERE c.task_id=m.id "
-                    "OR (m.agent='coordinator' AND c.dedupe_key=m.dedupe_key))",
+                    "OR (m.agent='coordinator' AND c.dedupe_key=m.dedupe_key)) "
+                    "AND NOT EXISTS (SELECT 1 FROM fix_tasks f WHERE f.message_id=m.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM fix_loops f WHERE f.message_id=m.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM research_msgs r WHERE r.message_id=m.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM research_attempts r WHERE r.message_id=m.id)",
                     (cutoff,),
                 )
             ]
@@ -590,7 +594,7 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
                 marks = ",".join("?" * len(chunk))
                 # foreign_keys v SQLite nejsou zapnuté — závislé řádky mazat ručně,
                 # jinak by potvrzení a screening zůstaly navždy (Nox, review 17. 10.).
-                for table in ("deliveries", "receipts", "screens"):
+                for table in ("deliveries", "receipts", "screens", "task_metadata", "task_paths"):
                     con.execute(f"DELETE FROM {table} WHERE message_id IN ({marks})", chunk)
                 con.execute(f"DELETE FROM messages WHERE id IN ({marks})", chunk)
             if doomed:
