@@ -2,6 +2,11 @@
 
 **Rozhodnutí: STUDY / INSPIROVAT SE; kandidát P1 pro následný pilot, nikoli schválená instalace.** Nezasahovat do termínu MVP 2. 12. ani pořadí A–D. Navázat na existující katalog fáze D; nebudovat druhý orchestrátor.
 
+**Aktualizace 6. 12.:** [Nezávislá revize Noxe](2026-12-06-cli-anything-nox.md)
+připíná upstream commit, doplňuje konkrétní backendy/CLI-Hub, neshodu licenčních
+metadat a srovnání s již implementovaným katalogem. Původní meze čtení níže
+popisují stav 1. 12.; nový záznam je nenahrazuje tvrzením o funkčním pilotu.
+
 ## Doložené zdroje a hranice rešerše
 
 - [Upstream README a strom](https://github.com/HKUDS/CLI-Anything): veřejný repozitář, Apache-2.0 na úrovni projektu, adresáře Blender, Godot, LibreOffice, CLI-Hub, Codex a Hermes.

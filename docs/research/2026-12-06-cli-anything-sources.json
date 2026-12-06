@@ -1,0 +1,213 @@
+{
+  "upstream": "HKUDS/CLI-Anything",
+  "ref": "34f519533bc175d2fe287ab8316b0dd99bb9cc43",
+  "method": "GitHub connector GET; source stored only as data, never imported or executed",
+  "files": [
+    {
+      "path": "LICENSE",
+      "blob_sha": "ee86799f79a1dd41bd82923f4dbf40cfb336684d",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/LICENSE",
+      "sha256": "0cff1a8ac2a381870a2c57cbe9b25f95bea0925b39b7fbf6a04ec23df7c77760",
+      "bytes": 11357
+    },
+    {
+      "path": "blender/agent-harness/cli_anything/blender/core/session.py",
+      "blob_sha": "67ccea2b80d72e7f4500cd8fa5f18edb7d53e2c2",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/blender/agent-harness/cli_anything/blender/core/session.py",
+      "sha256": "0af92051fbcefc9c6b292b013d151077ef4c9906d8db1422f6e82c9fc431f85f",
+      "bytes": 5128
+    },
+    {
+      "path": "blender/agent-harness/cli_anything/blender/tests/test_full_e2e.py",
+      "blob_sha": "e31a0a48858290a921d3aab4ef9ec2216c91bc63",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/blender/agent-harness/cli_anything/blender/tests/test_full_e2e.py",
+      "sha256": "1c0f7e0d62f50468d5b0831d2d9cfbcc6a83e1dc6bfa549ddb92059733842eea",
+      "bytes": 51687
+    },
+    {
+      "path": "blender/agent-harness/cli_anything/blender/utils/blender_backend.py",
+      "blob_sha": "4a42de80176b584c5260ef3394db16dbec384def",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/blender/agent-harness/cli_anything/blender/utils/blender_backend.py",
+      "sha256": "9532e8e4c368d950a98ee0eb9f1ba28eabaac57ba3938a703a16f4978f07262e",
+      "bytes": 3757
+    },
+    {
+      "path": "blender/agent-harness/setup.py",
+      "blob_sha": "3940f955f1fd55a163cc87ccdaebd4f373a5f738",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/blender/agent-harness/setup.py",
+      "sha256": "aff3f45fb4534c1a6fda562cfdae77f9108512f0f83eb2d998a8ea2c95a49e86",
+      "bytes": 2137,
+      "setup_static_metadata": {
+        "name": "cli-anything-blender",
+        "version": "1.0.0",
+        "license": "MIT",
+        "python_requires": ">=3.10",
+        "install_requires": [
+          "click>=8.1",
+          "prompt-toolkit>=3.0"
+        ],
+        "entry_points": {
+          "console_scripts": [
+            "cli-anything-blender=cli_anything.blender.blender_cli:main"
+          ]
+        }
+      }
+    },
+    {
+      "path": "cli-anything-plugin/LICENSE",
+      "blob_sha": "ee86799f79a1dd41bd82923f4dbf40cfb336684d",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/LICENSE",
+      "sha256": "0cff1a8ac2a381870a2c57cbe9b25f95bea0925b39b7fbf6a04ec23df7c77760",
+      "bytes": 11357
+    },
+    {
+      "path": "cli-anything-plugin/guides/session-locking.md",
+      "blob_sha": "3c3f50e6fc8c0f2b201b32b1c856a5aed2bd8943",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-anything-plugin/guides/session-locking.md",
+      "sha256": "55da77cba0435715577d85dd709e46bc6ed964a6c12c2d2697f02a18e7a5364c",
+      "bytes": 1350
+    },
+    {
+      "path": "cli-hub/cli_hub/cli.py",
+      "blob_sha": "8203c6593839514b2f6376580593ffc6f91e2dfb",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/cli.py",
+      "sha256": "f7318542a421d3a3dc46e22e552add1d8842fa8180cfce9ac10cba4809c064b4",
+      "bytes": 41965
+    },
+    {
+      "path": "cli-hub/cli_hub/installer.py",
+      "blob_sha": "aef36d6fd342211d7f303da06481491c71920ff8",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/installer.py",
+      "sha256": "9762dc7a57de61772cce3784b33cd41cb7f333409603a2cfee3573a296a34ef3",
+      "bytes": 21143
+    },
+    {
+      "path": "cli-hub/cli_hub/registry.py",
+      "blob_sha": "93b224fbac393ddf1759fa990921338b9cb7d55a",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/cli_hub/registry.py",
+      "sha256": "be49772f5f18795d81368a29703ca60d4ac8fe4bd6036f42e5f615b617b88ac0",
+      "bytes": 3683
+    },
+    {
+      "path": "cli-hub/setup.py",
+      "blob_sha": "4fa4b078f6881df0fecf7d0c93752b376b1b311f",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/cli-hub/setup.py",
+      "sha256": "f17b13767b60a10fe10b86dc1895ce244ad39231641f482b8e7078730d64b09c",
+      "bytes": 3554,
+      "setup_static_metadata": {
+        "name": "cli-anything-hub",
+        "version": "0.4.1",
+        "license": "MIT",
+        "python_requires": ">=3.10",
+        "install_requires": [
+          "click>=8.0",
+          "requests>=2.28"
+        ],
+        "entry_points": {
+          "console_scripts": [
+            "cli-hub=cli_hub.cli:main"
+          ]
+        }
+      }
+    },
+    {
+      "path": "codex-skill/scripts/install.sh",
+      "blob_sha": "0646e3f460669fa66e2db3aa374ad46c7434635f",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/codex-skill/scripts/install.sh",
+      "sha256": "d66b6928276a5f75a6adb27e6c6a4610eaf6048fe106c6bffafadb6adc951b62",
+      "bytes": 2182
+    },
+    {
+      "path": "godot/agent-harness/cli_anything/godot/tests/test_full_e2e.py",
+      "blob_sha": "bb23c103184ced3f712f1f2a773f47b1e640e4d5",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/godot/agent-harness/cli_anything/godot/tests/test_full_e2e.py",
+      "sha256": "84e63ad04f143edea267a33173e0f28a907e58398501ea9a4e8d618b8fd455dd",
+      "bytes": 23316
+    },
+    {
+      "path": "godot/agent-harness/cli_anything/godot/utils/godot_backend.py",
+      "blob_sha": "01475c30d2a251779e2b8528b48a33b12c90a514",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/godot/agent-harness/cli_anything/godot/utils/godot_backend.py",
+      "sha256": "9e1109083a9bcd9cc7c08a7cea7137a92a8969f94a2f9fb438c38f3e0eef13e6",
+      "bytes": 3885
+    },
+    {
+      "path": "godot/agent-harness/setup.py",
+      "blob_sha": "bcbccb56cb48ee67f31f43165f695a86c09f492e",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/godot/agent-harness/setup.py",
+      "sha256": "21634a93d65de0a814c89b22ca700c18bac3c58b1967298fdf74ac7fba961ce7",
+      "bytes": 1757,
+      "setup_static_metadata": {
+        "name": "cli-anything-godot",
+        "version": "1.0.0",
+        "python_requires": ">=3.10",
+        "install_requires": [
+          "click>=8.0.0",
+          "prompt-toolkit>=3.0.0"
+        ],
+        "entry_points": {
+          "console_scripts": [
+            "cli-anything-godot=cli_anything.godot.godot_cli:main"
+          ]
+        }
+      }
+    },
+    {
+      "path": "libreoffice/agent-harness/cli_anything/libreoffice/core/session.py",
+      "blob_sha": "2f2f5ce3421baeb51dd9a7bb52a06a56f2d85fc0",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/libreoffice/agent-harness/cli_anything/libreoffice/core/session.py",
+      "sha256": "6fee035b5156f5ba7939d0af2f129c08fca5d21c24803f1204c741f9e37f2a55",
+      "bytes": 5335
+    },
+    {
+      "path": "libreoffice/agent-harness/cli_anything/libreoffice/tests/test_full_e2e.py",
+      "blob_sha": "18ac2e844eb9d39bbac7aaa0bb3d2b31ef037b5b",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/libreoffice/agent-harness/cli_anything/libreoffice/tests/test_full_e2e.py",
+      "sha256": "fc6da2784ce1192c8e6f66c674d35d37092f2ed78a34c0a6dbf2638e0dfb3a4d",
+      "bytes": 43917
+    },
+    {
+      "path": "libreoffice/agent-harness/cli_anything/libreoffice/utils/lo_backend.py",
+      "blob_sha": "1ed698faf1de1b8c60c7891038154a6dc7b6f5c4",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/libreoffice/agent-harness/cli_anything/libreoffice/utils/lo_backend.py",
+      "sha256": "c9b07122f43b631d54d9963e08846474421df7e2d716ac0bbc7a2077fca418d9",
+      "bytes": 12980
+    },
+    {
+      "path": "libreoffice/agent-harness/setup.py",
+      "blob_sha": "bcbe3d24cf7c1b7dca5ab6058362d093c1b7f8e7",
+      "url": "https://github.com/HKUDS/CLI-Anything/blob/34f519533bc175d2fe287ab8316b0dd99bb9cc43/libreoffice/agent-harness/setup.py",
+      "sha256": "20a111f2258f62cc9e8e1f69176546aef33680d6a9c389d8dca34714c714b518",
+      "bytes": 1817,
+      "setup_static_metadata": {
+        "name": "cli-anything-libreoffice",
+        "version": "1.0.1",
+        "python_requires": ">=3.10",
+        "install_requires": [
+          "click>=8.0.0",
+          "prompt-toolkit>=3.0.0",
+          "defusedxml>=0.7.1"
+        ],
+        "entry_points": {
+          "console_scripts": [
+            "cli-anything-libreoffice=cli_anything.libreoffice.libreoffice_cli:main"
+          ]
+        }
+      }
+    }
+  ],
+  "checked_date": "2026-12-06",
+  "local_source_commit": "ce8cdda295931c064ca5355bc3b48df196962935",
+  "python_ast_files": 15,
+  "path_probe": {
+    "blender": "/home/buggy1111/.local/bin/blender",
+    "godot": "/home/buggy1111/.local/bin/godot",
+    "libreoffice": "/usr/bin/libreoffice",
+    "soffice": "/usr/bin/soffice",
+    "cli-hub": null,
+    "cli-anything-blender": null,
+    "cli-anything-godot": null,
+    "cli-anything-libreoffice": null
+  },
+  "execution": "No upstream Python imports, setup, CLI commands, tests or backends executed. PATH lookup only."
+}
