@@ -8,7 +8,9 @@ import sys
 import time
 from pathlib import Path
 
-from .config import Settings
+from ._store_common import _FROM_MSG, _JOIN_RECEIPTS, _MSG_COLS, _RECEIPT_COLS, _row_to_message
+from .config import Settings, human_name
+from .hygiene import heuristic_risk
 from .memory_stale import missing_paths
 from .store import Store
 from .web_session import SESSION_MAX_AGE_SECONDS
@@ -128,6 +130,41 @@ def memory_report(home: Path | None = None) -> dict:
 
 
 OPEN_JOB_STATES = ("pending", "leased", "started", "failed", "needs_review", "dead_letter")
+
+
+def quarantine_messages(store: Store, messages: list[dict]) -> list[dict]:
+    """Human-only display metadata; no external screening or changes to delivery state."""
+    trusted = (human_name(store.db_path), "broker")
+    with store._connect() as con:
+        screens = {r["message_id"]: r["risk"] for r in con.execute(
+            "SELECT message_id,risk FROM screens WHERE message_id IN ("
+            + ",".join("?" for _ in messages) + ")", [m["id"] for m in messages])}
+        for m in messages:
+            m["quarantine"] = None
+            risk = (0.0 if m["agent"] in trusted else
+                    max(heuristic_risk(m["text"]), screens.get(m["id"], 0.0)))
+            if risk < store.QUARANTINE_RISK:
+                continue
+            held = (bool(store._quarantined(con, m["id"], m["recipient"],
+                                           next_attempt=m["state"] not in ("leased", "started")))
+                    if m["kind"] == "task" else
+                    not store.quarantine_approved(m["id"], m["recipient"], m["text"]))
+            m["quarantine"] = {"risk": risk, "held": held, "can_approve": bool(held and (
+                (m["kind"] == "chat" and m["state"] == "pending") or
+                (m["kind"] == "task" and m["state"] == "needs_review"
+                 and (m["last_error"] or "").startswith("quarantine"))))}
+    return messages
+
+
+def quarantine_report(store: Store, limit: int = 200) -> dict:
+    """Find held pending chats and tasks even outside the room's latest 200 messages."""
+    with store._connect() as con:
+        rows = con.execute(
+            f"SELECT {_MSG_COLS}, {_RECEIPT_COLS} {_FROM_MSG} {_JOIN_RECEIPTS} "
+            "WHERE d.state IN ('pending','needs_review') ORDER BY m.id DESC").fetchall()
+    messages = [m for m in quarantine_messages(store, [_row_to_message(r, time.time()) for r in rows])
+                if m["quarantine"] and m["quarantine"]["held"]]
+    return {"messages": messages[:limit], "total": len(messages)}
 
 
 def open_jobs(store: Store, limit: int = 300) -> list[dict]:

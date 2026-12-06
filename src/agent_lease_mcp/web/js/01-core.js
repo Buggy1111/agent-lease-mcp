@@ -112,6 +112,9 @@ function historyMessages() { return [...messageCache.values()].sort((a, b) => a.
 function taskState(m) { const s = STATE[m.state] || [m.state || "stav není dostupný", ""]; return `<span class="tag task-state ${s[1]}">${esc(s[0])}</span>`; }
 function roleOf(agent) { return agent === me ? "operátor" : agent === "broker" ? "systém" : String(agent).endsWith("-bridge") ? "most" : "agent"; }
 function applyFilters() {
+  feed.hidden = activeFilter === "quarantine";
+  document.getElementById("quarantineList").hidden = activeFilter !== "quarantine";
+  if (activeFilter === "quarantine") { renderQuarantine(); return; }
   const query = document.getElementById("search").value.trim().toLocaleLowerCase("cs-CZ");
   let visible = 0;
   for (const m of messageCache.values()) {
@@ -233,7 +236,7 @@ const TASK_ERROR = e => !e ? "" : e === "worker lease expired after start" ? "B�
 function attentionItems() {
   const items = [];
   (latestReviewsAll || latestReviews || []).filter(r => r.state === "escalated").forEach(r => items.push({kind: "review", r}));
-  const tasks = historyMessages().filter(m => m.kind === "task" && ["needs_review", "failed", "dead_letter"].includes(m.state));
+  const tasks = historyMessages().filter(m => (m.kind === "task" && ["needs_review", "failed", "dead_letter"].includes(m.state)) || (m.kind === "chat" && m.quarantine?.can_approve));
   tasks.forEach(m => items.push({kind: "task", m}));
   (qgRecords || []).filter(r => r.policy_review_required && r.policy_review_status !== "approved" && r.run_id).forEach(r => items.push({kind: "policy", r}));
   const hidden = (latestBoard || []).reduce((s, b) => s + (b.needs_review || 0), 0) - tasks.filter(m => m.state === "needs_review").length;
@@ -243,7 +246,7 @@ function attentionItems() {
 function renderAttention() {
   const list = document.getElementById("attnList"), items = attentionItems();
   // Klíč nese vše, co se v panelu zobrazuje nebo určuje tlačítka (review #57: last_error, fix, stav review/kvality).
-  const key = JSON.stringify(items.map(i => [i.kind, i.n, i.m && [i.m.id, i.m.state, i.m.last_error, i.m.fix, i.m.recipient],
+  const key = JSON.stringify(items.map(i => [i.kind, i.n, i.m && [i.m.id, i.m.state, i.m.last_error, i.m.fix, i.m.recipient, i.m.quarantine],
     i.r && [i.r.id, i.r.run_id, i.r.state, i.r.policy_review_status, i.r.topic]]));
   if (list._key === key) return;
   list._key = key;
@@ -258,7 +261,7 @@ function renderAttention() {
       div.querySelector('[data-a="close"]').onclick = () => { const reason = prompt("Proč uzavřít? (zapíše se)", "převezmu sám"); if (reason && reason.trim()) post("/api/review-close", {id: v.id, reason}); };
     } else if (it.kind === "task") {
       const m = it.m;
-      div.innerHTML = `<h3>Úkol #${m.id} pro ${esc(nameOf(m.recipient))}: ${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 120))}</h3><p class="why">${esc(TASK_ERROR(m.last_error) || (STATE[m.state] || [m.state])[0])}</p>`;
+      div.innerHTML = `<h3>${m.kind === "chat" ? "Zadržená zpráva" : "Úkol"} #${m.id} pro ${esc(nameOf(m.recipient))}: ${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 120))}</h3><p class="why">${esc(m.quarantine?.held ? "Bezpečnostní kontrola zadržela obsah před agentem. Originál si můžeš přečíst v Místnosti → Zadržené." : TASK_ERROR(m.last_error) || (STATE[m.state] || [m.state])[0])}</p>`;
       renderTaskActions(m, div);
     } else if (it.kind === "policy") {
       const r = it.r;

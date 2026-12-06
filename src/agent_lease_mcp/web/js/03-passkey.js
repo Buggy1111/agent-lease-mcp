@@ -100,6 +100,7 @@ document.getElementById("search").addEventListener("input", applyFilters);
 document.getElementById("taskPicker").addEventListener("change", e => selectTask(e.target.value));
 document.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => {
   activeFilter = b.dataset.filter;
+  if (activeFilter === "quarantine") loadQuarantine();
   document.querySelectorAll("[data-filter]").forEach(el => { el.classList.toggle("on", el === b); el.setAttribute("aria-pressed", el === b); });
   applyFilters();
 });

@@ -6,7 +6,7 @@ import time
 
 from .config import Settings
 from .store import Store
-from .web_data import db_version, memory_version, project_of
+from .web_data import db_version, memory_version, project_of, quarantine_messages
 from .web_support import _sse, _sse_heartbeat
 
 LIVE_POLL_SECONDS = 0.25   # jak rychle poznáme zápis do DB (stat souboru, bez dotazu)
@@ -59,7 +59,7 @@ def handle_events(self, qs: dict[str, list[str]], store: Store, settings: Settin
                 last_memory = memory
             # Plná dávka = možná další čekají; fallback čte inbox i bez změny verze (mtime^size není bezkolizní).
             drain = changed or backlog or time.monotonic() >= next_room_at
-            messages = store.inbox(since_id=since, limit=200) if drain else []
+            messages = quarantine_messages(store, store.inbox(since_id=since, limit=200)) if drain else []
             backlog = len(messages) >= 200
             for message in messages:
                 self.wfile.write(_sse("message", message["id"], message))
@@ -82,7 +82,7 @@ def handle_events(self, qs: dict[str, list[str]], store: Store, settings: Settin
                     "reviews_all": store.reviews(limit=200, include_closed=True),   # Přehled: postup i u uzavřených
                     "quality_runs": store.quality_runs(limit=30),
                     "quality_requests": store.quality_requests(limit=30),
-                    "messages": store.latest_messages(limit=200),
+                    "messages": quarantine_messages(store, store.latest_messages(limit=200)),
                     "memory_version": memory_version(),   # Paměť se obnoví hned po změně poznámky
                 }
                 room["projects"] = {r["repo"]: project_of(r["repo"]) for r in room["reviews_all"] if r.get("repo")}

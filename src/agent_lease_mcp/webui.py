@@ -49,6 +49,8 @@ from .web_data import (  # noqa: F401
     memory_version,
     open_jobs,
     project_of,
+    quarantine_messages,
+    quarantine_report,
     usage_report,
 )
 from .web_events import (  # noqa: F401
@@ -107,7 +109,6 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
     passkeys = Passkeys(settings.db_path.parent, allowed_origins)
     reaper = _Reaper()
     sessions_lock = Lock()
-
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "agent-lease-webui/0.1"
@@ -213,9 +214,10 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
                 return self._handle_snapshot(qs)
             if parts.path == "/api/knowledge":
                 return self._handle_knowledge_list(qs)
-            if parts.path in ("/api/usage", "/api/history", "/api/catalog", "/api/jobs", "/api/memory"):
+            if parts.path in ("/api/usage", "/api/history", "/api/catalog", "/api/jobs", "/api/memory", "/api/quarantine"):
                 if not self._session_ok():
                     return self._reject(403, "bad token")
+                if parts.path == "/api/quarantine": return self._json_response(quarantine_report(store))
                 if parts.path == "/api/memory":
                     return self._json_response(memory_report())
                 if parts.path == "/api/jobs":
@@ -399,7 +401,6 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
             )
             self.send_header("Content-Length", "0")
             self.end_headers()
-
         def _handle_passkey_login(self, options: bool) -> None:
             """Přihlášení Windows Hello (PIN): bez session, ale jen z povoleného původu a s omezením pokusů."""
             if (self.headers.get("Origin") not in allowed_origins
@@ -448,10 +449,10 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
                 return self._reject(400, "since must be an integer")
             payload = {
                 "me": web_agent,
-                "messages": (
+                "messages": quarantine_messages(store, (
                     store.inbox(since_id=since, limit=200)
                     if since else store.latest_messages(limit=200)
-                ),
+                )),
                 "peers": store.peers(),
                 "claims": [c.as_dict() for c in store.claims()],
                 "board": store.board(),
@@ -571,7 +572,7 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
             if not recipient or not reason:
                 return self._reject(400, "approve needs 'id', 'to' and a reason")
             if not store.approve_quarantine(message_id, recipient, web_agent, reason):
-                return self._reject(409, "only a task held back by quarantine can be approved")
+                return self._reject(409, "only a pending chat or task held back by quarantine can be approved")
             self._json_response({"id": message_id, "state": "pending", "approved": True})
 
         def _handle_approve_resume(self) -> None:
