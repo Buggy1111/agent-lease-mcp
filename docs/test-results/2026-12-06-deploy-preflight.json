@@ -1,0 +1,99 @@
+{
+  "source_commit": "f8489e5164d03f7e4e97e011a5dc08f2fef72a05",
+  "artifacts": {
+    "agent_lease_mcp-0.2.0-py3-none-any.whl": {
+      "sha256": "197a5f1fec1ebf129c158bc36dc8bce93929a07f7cf0ed6634624b8edbc98706",
+      "bytes": 450969
+    },
+    "agent_lease_mcp-0.2.0.tar.gz": {
+      "sha256": "097152639b04987c09e040a412afede926ff7c7fc58a65a08a22874e05b6e6ed",
+      "bytes": 13889358
+    }
+  },
+  "wheel": {
+    "source_files_matched": 87,
+    "python_files_matched": 70,
+    "record_verified": true,
+    "runtime_requirements_identical": true,
+    "license": "MIT"
+  },
+  "sdist": {
+    "license_and_notices_present": true,
+    "no_local_evidence_git_env_or_embargoed_findings": true,
+    "members": 443
+  },
+  "status": "READY_FOR_REVIEW_NOT_DEPLOYED",
+  "source_review": {
+    "id": 102,
+    "state": "awaiting_review"
+  },
+  "runtime": {
+    "python": "3.13.18",
+    "sqlite": "3.53.1",
+    "fastmcp": "4.2.6",
+    "mcp": "2.3.0"
+  },
+  "dependency_check": "uv offline pip check: 64 packages, compatible",
+  "lock_sha256": "3798efc77494b927d307c892a7ecb115ec018152791e39f4d965a55c09834d92",
+  "wheel_smoke": {
+    "package_from_unpacked_wheel": true,
+    "mcp_tool_count": 22,
+    "mcp_tools": [
+      "accept",
+      "ack",
+      "cancel",
+      "checkpoint",
+      "claim",
+      "emergency_stop",
+      "history",
+      "inbox",
+      "jobs",
+      "knowledge",
+      "next_task",
+      "owner",
+      "release",
+      "report_limit",
+      "research",
+      "retry",
+      "review",
+      "room",
+      "say",
+      "send",
+      "verdict",
+      "wait"
+    ],
+    "mcp_mask_and_approved_read": true,
+    "human_http_approval": true,
+    "unauthenticated_http_rejected": true,
+    "broker_rpc_approval_scope": true,
+    "chat_does_not_start_worker": true,
+    "retention_and_fk": "PASS",
+    "db_integrity": "ok",
+    "web_and_broker_threads_stopped": true
+  },
+  "rollback_smoke": {
+    "old_runtime_read_new_db": true,
+    "new_chat_approval_fails_closed_in_old_code": true,
+    "existing_task_approval_remains_valid_in_old_code": true,
+    "synthetic_task_never_started": true,
+    "no_held_fixture_deliveries": true,
+    "integrity": "ok",
+    "foreign_key_errors": 0,
+    "no_production_switch_or_restore": true
+  },
+  "evidence_sha256": {
+    "build.log": "89becf0aeaa7369e5f9ae8feb7f9de1687ebb5c13f938cfbd6353d4356667148",
+    "artifacts-check.log": "0d796bed0a79e76b72d125475ff9116e1cea053109e41e4e6678a5c0453ad002",
+    "runtime-pip-check.log": "4db1c4a3534c76d5043a587f2949c05091491e1b2c43c0102edc6ab92c3d4f98",
+    "wheel-smoke-final.log": "440dd57518974615d2148e8910d8625a8dce328605cfc381a539127f017d241c",
+    "rollback-smoke.log": "f8a7cabd3ee902023989fe4b0476e954461b06918327a4f89c2e7044ed7d2407",
+    "verify_artifacts.py": "61d408bfe36f34570a69bd68d88b2db841715834f1045d916aa13ac743e3ec65",
+    "wheel_smoke.py": "605eb633d7c8d60f78f6e7364e1405002600d52580296cb01cb39dd2d6237c82",
+    "rollback_smoke.py": "9a23ec49c333c76390c7f1f2ba307ea87ac28c273fbc7bff87fc7093b362b0d7"
+  },
+  "builder": {
+    "uv": "0.11.12",
+    "wheel_generator": "hatchling 1.33.0",
+    "offline": true
+  }
+}
