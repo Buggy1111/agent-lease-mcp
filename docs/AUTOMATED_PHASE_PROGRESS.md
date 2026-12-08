@@ -1,10 +1,11 @@
 # Řízení vývoje A → B → C → D (bezpečný základ)
 
-Stav: **připraveno, VYPNUTO**. Tento dokument a `scripts/phase_gate.py` zavádějí
-ověřitelný postup mezi fázemi, **nikoli autonomní spouštění Ady/Noxe**.
-Fáze A není potvrzená jako dokončená ani nasazená. V žádném případě z tohoto
-dokumentu nevyvozuj souhlas se změnou oprávnění, produkčním nasazením nebo
-spuštěním dlouhé autonomní práce.
+**Stav k 6. 12. 2026:** tento soubor popisuje původní ruční pomocný gate
+`scripts/phase_gate.py`, nikoli aktuální provozní scheduler. Implementované části
+A–D jsou nasazené, B uzavřel Michal 11. 11. a broker má koordinátor plánů.
+To neznamená úplné dokončení roadmapy: plný Windows restart, společná modelová
+akceptace a rozšířené piloty zbývají. Přesný aktuální seznam je v [TODO](../TODO.md).
+Tento dokument neuděluje oprávnění k nasazení ani změně provozních politik.
 
 ## Pořadí a podmínky
 
@@ -48,13 +49,14 @@ konzervativní mechanismus plánování. Neuděluj agentům pravomoc spustit
 Při chybějícím souboru, poškozeném schématu nebo chybějících důkazech postup
 selže uzavřeně. Přechod nemění kód, nespouští službu ani neuvolňuje sandbox.
 
-## Co ještě chybí k plně autonomnímu běhu
+## Co tento pomocný gate neřídí
 
-Záměrně **není implementovaný** nepřetržitý scheduler, automatické přidělování
-úkolů podle roadmapy, API verifikace důkazů, trvalé schvalování nezávislou
-identitou, integrace do brokeru a restart-safe orchestration s atomickým
-claimem, stavovým automatem review a checkpointy. Tyto prvky patří k B/C
-a zavádějí se až po dokončení A.
+`phase_gate.py` není propojen s provozní frontou a automaticky neověřuje důkazy
+ani nescheduluje práci podle roadmapy. Broker a bridge už mají task leases,
+checkpointy, review, smyčky oprav a opt-in koordinátor; není správné je znovu
+uvádět jako neimplementované. Viz [koordinátor](COORDINATOR_MVP.md) a
+[periodická crash/recovery validace](test-results/2026-12-06-coordinator-b7-periodic.md).
+V aktuální místnosti chybí `coordinator.toml`; testované fixture politiky samy
+nezapínají živé plány. Zapnutí konkrétních plánů a nasazení patří Michalovi.
 
-Při rozvoji znovu použít existující broker, task leases, checkpointy a
-emergency stop; nevytvářet nezávislý druhý worker/scheduler.
+Existující broker, nájmy a emergency stop se znovu používají. Nevzniká druhý scheduler.

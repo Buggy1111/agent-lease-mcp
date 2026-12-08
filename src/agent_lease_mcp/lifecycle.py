@@ -88,7 +88,10 @@ def _screen(store, messages: list[dict]) -> list[dict]:
     out = []
     for m in messages:
         risk = screen_risk(store, m)
-        if risk >= jev.RISK_THRESHOLD:
+        approved = (risk >= jev.RISK_THRESHOLD and m.get("kind") == "chat"
+                    and m.get("recipient") == store.settings.agent
+                    and store.quarantine_approved(m["id"], store.settings.agent, m["text"]))
+        if risk >= jev.RISK_THRESHOLD and not approved:
             m = {**m, "text": QUARANTINE_TEXT.format(risk=risk)}
         out.append(m)
     return out

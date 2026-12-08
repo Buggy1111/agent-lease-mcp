@@ -1,8 +1,28 @@
 # Agent Lease MCP – TODO
 
-Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám).
-**Aktualizace 2. 12. 2026:** body 5 a 11 doplněny níže; průběh nasazení webu v
-[záznamu](docs/WEB_DEPLOY_RECORD_2026-11-26.md).
+**Aktuální přehled: 6. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
+Nové lokální změny čekají na nezávislé review a schválené nasazení; nejsou automaticky v provozu.
+
+## Co teď skutečně zbývá
+
+| Oblast | Co už máme | Další krok / kdo |
+|---|---|---|
+| Jádro, opravy, limity, review | Broker, nájmy, cgroup dohled, checkpointy, B3/B4/B6, C a rozpočty implementované a nasazené. Staré reviews #15/#16/#19 jsou uzavřené, oprava `056f5b9` je v main. | Neimplementovat znovu; další chyba až podle konkrétního důkazu. |
+| B7 a GitHub | Automatická lokální brána pro Agent Lease, Python/TS, coverage a Python CRAP. `main` má čtyři required checks pro neadministrátory. | Zůstává ostrá společná akceptace modelů, neznámá příčina run 77 a integrace dalších repozitářů. |
+| Koordinátor a dlouhé testy | Syntetický 24h chaos PASS; periodický broker+B7 Python/TS: čtyři cykly, osm SIGKILL, PASS. | Review #97–101 od Ady po úterním resetu; raw DB/efekty 24h testu v /tmp již chybí, viz mez důkazů v záznamu. Skutečné modely a delší společný náhodný chaos stále nedoložené. V provozu chybí `coordinator.toml`; živé plány vyžadují zvláštní schválení. |
+| Karanténa ve webu | Lokálně hotový filtr Zadržené, starší zprávy, čitelné vysvětlení a lidské uvolnění chatu pro adresáta. [Ověření](docs/test-results/2026-12-06-web-quarantine.md). | Nezávislé review a schválené nasazení. |
+| „Pokračuj“ z webu | Lokálně opraveno: holé pokračuj se posílá jako zpráva, nikoli nový izolovaný úkol bez kontextu. [Ověření](docs/test-results/2026-12-06-web-continuation.md). | Nezávislé review a schválené nasazení. |
+| Retence a databáze | Lokálně opravena příčina osiřelých priorit/cest; fix/research evidence se zachovává. Oprava 57 FK ověřena na soukromé kopii bez změny zpráv či doručenek. [Ověření](docs/test-results/2026-12-06-retention-integrity.md). | Provozních 57 osiřelých indexů zůstává; údržba dat a nasazení až po schválení. Archivace hotových workflow je odložená. |
+| Kandidát nasazení | Offline wheel/sdist ze zdroje `f8489e5`, shoda 87 souborů, MCP/HTTP/broker smoke a návratová kompatibilita PASS. [Manifest a postup](docs/test-results/2026-12-06-deploy-preflight.md). | Michal 6. 12. nasazení konkrétního kandidáta schválil; souhlas po review neopakovat. Čeká nezávislé review #102/#103. Oddělený runtime je připravený a ověřený, žádné přepnutí neproběhlo. |
+| Windows/WSL | Skutečný restart WSL PASS 6. 11.; lokálně opraven launcher pro všech pět služeb a native exit kódy, [návod a meze](deploy/windows/README.md). | Funkční testy skriptu nyní blokuje RemoteSigned pro WSL cestu; neobcházet. Review, schválená instalace launcheru a plný Windows/logon test stále zbývají. |
+| Budoucí rozšíření | D12/D13 a katalog mají omezené piloty. Ponytail/Graphify posudky hotové. | Plné A/B měření, další jazyky/projekty, CLI-Anything, nové skills a desktop jsou odložené; piloty či instalace vyžadují zvláštní schválení. Právní původ příspěvků potvrzuje vlastník. |
+
+Provoz ověřen pouze čtením: `runtime-c9106cb`, všech 70 Python souborů shodných s main,
+SQLite 3.53.1, integrity_check=ok. Neplatné FK nejsou vydávány za čistou databázi.
+[Přesný stav a meze kontroly](docs/test-results/2026-12-06-todo-status.md).
+
+## Podrobnosti původního zadání
+
 ✅ hotovo · 🟡 z větší části · ⬜ otevřené
 
 - ✅ 1. **Společná místnost** — Ada, Nox i workery vidí ostatní, stav a aktivitu.
@@ -14,7 +34,7 @@ Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám)
   limitu Noxe budík sám pošťouchne k rozdělané práci (jednou za epizodu).
 - 🟡 5. **Automatické spuštění práce** — ✅ naostro: převezme, potvrdí, spustí
   `codex exec` read-only a vrátí čistou odpověď (opraveno: dřív celý přepis běhu).
-  Zbývá: zápisový režim (se schválením) a průběžné hlášení dlouhé práce.
+  Zápisový režim a průběžné hlášení jsou implementované; viz aktualizace níže.
   — 2. 12.: zápisový režim běží jako úkol opravy se schválením ve webu (C1, ostře #2458);
   průběžné hlášení implementováno (#70), v mostech platí po jejich restartu.
 - 🟡 6. **Hlídání limitů agentů** — týdenní limit Claude, typovaný stav Codexu,
@@ -27,9 +47,9 @@ Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám)
   spouštěné skripty, zjevné zápisy z Bashe), atomický `edit_gate`.
 - ✅ 9. **Automatické uvolňování zámků** — Stop/SessionEnd vrací nájmy, TTL pojistka.
 - ✅ 10. **Obnova po pádu agenta** — stav úkolu se drží, `needs_review`, žádné dvojí provedení.
-- 🟡 11. **Bridge pro skutečné AI agenty** — ✅ `codex exec` naostro (3 úkoly);
-  `claude -p` čeká na konec limitu Ady; OpenRouter jen v testech.
-  — 28. 11.: `claude -p` naostro doběhl (#2142) po navýšení paměti WSL.
+- ✅ 11. **Bridge pro skutečné AI agenty** — `codex exec` naostro (3 úkoly);
+  `claude -p` naostro doběhl 28. 11. (#2142) po navýšení paměti WSL. Společný dlouhý
+  modelový test je samostatný nedokončený bod 16; úterní limit není chybějící implementace bridge.
 - ✅ 12. **Automatické testování výsledků** — plná sada pytest + ruff, CI na 3.11–3.13.
 - ✅ 13. **Vzájemné kontroly Ada ↔ Nox** — 20.–21. 10. běžely bez Michala:
   Nox našel 6 nálezů (2 BLOCKER: dvojí provedení úkolu, souběh migrace), Ada 3
@@ -40,20 +60,21 @@ Stav k 21. 10. 2026 ráno (ověřeno ostrými testy proti běžícím službám)
 - 🟡 15. **Windows 11 + WSL autostart** — broker a oba workery běží jako systemd
   služby ve WSL, `deploy/windows/start-bridge.ps1` existuje. Opraveno: první
   kontrola limitu po bootu se přeskakovala (CI). Zbývá: Michal restartuje PC →
-  `agent-lease doctor`.
-- 🟡 16. **Dlouhodobé ostré testování** (3. 12.: chaos 60 min PROŠLO, [záznam](docs/test-results/2026-12-03-long-running-chaos.md); 24 h a skuteční klienti zbývají) — oba agenti na bezpečném projektu,
+  `agent-lease doctor`. [Restart WSL 6. 11. již prošel](docs/PHASE_A_A11_RESULT_2026-11-06.md);
+  nedoložený zůstává plný Windows/logon start.
+- 🟡 16. **Dlouhodobé ostré testování** (4. 12.: syntetický [24h chaos PROŠEL](docs/test-results/2026-12-04-chaos-24h.md), review #98 čeká; 6. 12.: [periodický koordinátor+B7 PROŠEL](docs/test-results/2026-12-06-coordinator-b7-periodic.md), review #101 čeká; skuteční modeloví klienti a dlouhý společný náhodný chaos zbývají) — oba agenti na bezpečném projektu,
   kolize, limity, restarty, chyby.
-- 🟡 17. **Třetí agent – koordinátor** (3. 12.: kroky 1+2 a izolovaný pilot hotové, review #86–#89, [návrh](docs/COORDINATOR_MVP.md), [pilot](docs/COORDINATOR_PILOT_2026-12-03.md); ve výchozím stavu vypnuto, zapnutí = Michal) — rozděluje práci, hlídá agenty, testy, limity.
+- 🟡 17. **Třetí agent – koordinátor** (3. 12.: kroky 1+2 a izolovaný pilot hotové, review #86–#89, [návrh](docs/COORDINATOR_MVP.md), [pilot](docs/COORDINATOR_PILOT_2026-12-03.md); 6. 12. periodický crash/recovery PASS; živá politika chybí, zapnutí plánů = Michal) — rozděluje práci, hlídá agenty, testy, limity.
 
 
 ## Priorita B — Quality Gate pro AI změny (plán)
 
-- ⬜ **B7: Centrální Quality Gate (CRAP score + automatické kontroly)** — navázat na existující body 12 (pytest/ruff/CI), 13 (Ada ↔ Nox review) a 14 (security audit), nebudovat duplicitní systém. Nejde o blokátor dokončení MVP do 2. 12. 2026.
+- 🟡 **B7: Centrální Quality Gate (CRAP score + automatické kontroly)** — navázat na existující body 12 (pytest/ruff/CI), 13 (Ada ↔ Nox review) a 14 (security audit), nebudovat duplicitní systém. Nejde o blokátor dokončení MVP do 2. 12. 2026.
   - [x] Nejprve audit stávajícího CI, testů a hooků; vypsat, co už funguje a co skutečně chybí. — **2. 12.:** ✅ B7.0 audit 7. 11. ([zpráva](docs/research/2026-11-07-b7-0-fast-track-audit.md)).
   - [x] MVP: zobrazit výsledky testů, lint/format, type check (kde relevantní), build, coverage a bezpečnostních kontrol jako jeden report PASS / REVIEW / FAIL; při chybějící metrice zobrazit N/A, nikoli falešné PASS. — **2. 12.:** ✅ `agent-lease quality check` + stránka Kvalita; chybějící metrika = N/A ([runner](docs/PHASE_B7_2_RUNNER.md)).
-  - [ ] Ověřit podporu CRAP metriky pro konkrétní jazyky a projekty. Výpočet postavit na cyklomatické složitosti a relevantním pokrytí testy; nevydávat ji za samostatnou bezpečnostní metriku. Nejprve report-only, hranice kalibrovat na reálných datech; vyšší skóre označit k review, ne automaticky blokovat. — **2. 12.:** ◐ Python CRAP jen jako signál k review (Lizard + coverage.py), TS N/A. 3. 12. [kalibrace na agent-lease](docs/research/2026-12-03-crap-calibration-ada.md): práh 30 označí 5,7 % funkcí; špičky jsou kód B7 s přeskočenými E2E a vstupní body podprocesů bez měření. Vynucování až po měření podprocesů a se zapnutými E2E.
+  - [ ] Ověřit podporu CRAP metriky pro konkrétní jazyky a projekty. Výpočet postavit na cyklomatické složitosti a relevantním pokrytí testy; nevydávat ji za samostatnou bezpečnostní metriku. Nejprve report-only, hranice kalibrovat na reálných datech; vyšší skóre označit k review, ne automaticky blokovat. — **2. 12.:** ◐ Python CRAP jen jako signál k review (Lizard + coverage.py), TS N/A. 3. 12. [kalibrace na agent-lease](docs/research/2026-12-03-crap-calibration-ada.md): práh 30 označí 5,7 % funkcí; špičky jsou kód B7 s přeskočenými E2E a vstupní body podprocesů bez měření. To byl stav 3. 12.; 4. 12. je Python CRAP zapojený do sdíleného tests/coverage běhu s operátorem přijatou výchozí tolerancí 45 ([záznam](docs/MCP2_DEPLOY_RECORD_2026-12-04.md)). CRAP zůstává poradní metrikou; není samostatným bezpečnostním verdiktem.
   - [x] Kontrola změn testů, CI konfigurace a bezpečnostních pravidel: upozornit na mazání či oslabování testů a požadovat lidské potvrzení kritických výjimek. Oddělit práva agenta píšícího kód od schvalování gate. — **2. 12.:** ✅ Ochrana kritických změn testů/CI/pravidel proti `policy_bases`, výjimka jen s lidským schválením ([runner](docs/PHASE_B7_2_RUNNER.md)).
-  - [ ] Teprve po pilotu vynucovat FAIL u rozbitého buildu/testů a potvrzených kritických nálezů; zabránit tomu, aby agent přepsal prahy kontrol jen kvůli průchodu. — **2. 12.:** ◐ Prahy a nástroje drží jen operátor (`quality-runner.toml`, 0600); vynucení FAIL na GitHubu neaktivní (bez branch protection, ověřeno 2. 12.).
+  - [ ] Teprve po pilotu vynucovat FAIL u rozbitého buildu/testů a potvrzených kritických nálezů; zabránit tomu, aby agent přepsal prahy kontrol jen kvůli průchodu. — **2. 12.:** ◐ Prahy a nástroje drží jen operátor (`quality-runner.toml`, 0600); 6. 12. GitHub potvrzuje protected main a čtyři required checks pro neadministrátory; jejich běh na konkrétním novém commitu je samostatný důkaz.
   - [ ] Nox: nezávislé review návrhu i výsledků Ady; minimalizovat tokeny tím, že deterministické testy běží lokálně/CI, nikoli přes LLM. — **2. 12.:** ◐ Fázi B 11. 11. uzavřel Michal svým rozhodnutím místo podmínky review obou agentů; schválení agentů tím nevzniklo ([záznam](docs/PHASE_B_OWNER_APPROVAL_2026-11-11.md)). Nezávislé review B7 tehdy probíhalo, jeho dokončení zde není doložené.
   - [ ] Navrhnout rozšiřitelný adaptér pro další repozitáře (Earth Pulse, LILI, Silikon Manager), ale jejich integraci odložit až po stabilním Agent Lease. — **2. 12.:** ◐ Adaptéry Python/TS a `.agent-lease/quality.toml` hotové; zapojení dalších repozitářů odloženo dle plánu ([aktivace](docs/PHASE_B7_ACTIVATION_PLAN.md)).
   - [x] Akceptace: reprodukovatelný report s odkazy na logy; známý chybný commit skončí FAIL/REVIEW, známý dobrý PASS; bez nekontrolovaného zásahu do produkce či automatického merge. — **2. 12.:** ✅ E2E 28 scénářů, reprodukovatelné důkazy ([validace](docs/test-results/b7-2/validation.json)).
@@ -69,13 +90,13 @@ Python/TS E2E pokrývají 30 odlišných scénářů (viz přesný průběh ve v
 syntetické role obou klientů, nikoli nezávislé review tohoto kódu nebo ostrou
 aktivaci klientů. Finální důkazy viz [validace](docs/test-results/b7-2/validation.json).
 
-**B7 zůstává otevřené:** nezávislé review, schválená produkční/globální aktivace,
+**Historicky zbývající podmínky B7 (7. 11.):** nezávislé review, schválená produkční/globální aktivace,
 ostrá klientská akceptace a skutečné required checks/release enforcement.
 **Rozhodnutí Michala, 7. 11. 2026:** publikace na `main` není uzavření fáze B.
 Až se Adě obnoví kapacita, musí výsledky a dokončení fáze schválit **Ada i Nox**.
 Dosavadní deterministická validace Noxova kódu nenahrazuje Adino nezávislé review.
-Do té doby fáze B zůstává otevřená a fáze C nezačíná. Po řádném uzavření B
-navazuje C podle roadmapy.
+Tuto historickou podmínku nahradilo níže uvedené rozhodnutí Michala z 11. 11.;
+není to aktuální zákaz již nasazené fáze C.
 **Aktualizace 11. 11.:** fázi B uzavřel Michal ([schválení](docs/PHASE_B_OWNER_APPROVAL_2026-11-11.md)),
 nasazené jsou dosud implementované části C a D, celý plán A–D dokončený není. **20. 11.** zapnuty B7 (automaticky), C (autonomní režim) a D3–D7 výzkum nad kopií repozitáře — [záznam aktivace](docs/PHASE_BCD_ACTIVATION_RECORD_2026-11-20.md); D12/D13 jen omezené piloty; viz [ověření 19. 11.](docs/NOX_VERIFICATION_2026-11-19.md).
 
@@ -105,7 +126,7 @@ vyžaduje vlastní výslovný souhlas; publikace na `main` ji neprovádí.
 - [x] **Spouštěcí události:** při dokončení agentovy změny a před předáním/merge spustit dostupné deterministické kontroly; při rozpracovaném kódu jen rychlé kontrolní body a neblokovat každou editaci nákladným testem. Volitelný ruční příkaz `agent-lease quality check` a kontrola v CI. Spouštět na snapshotu známého commitu/diffu, ne na souborech, které druhý agent souběžně mění. — **2. 12.:** ✅ Hooky Stop/release zařadí čistý HEAD; ruční `agent-lease quality check`; běží na exportu přesného commitu.
 - [x] **Společná politika:** oddělit FAIL (skutečně selhávající povinné testy/build, potvrzené kritické nálezy), REVIEW (vysoká složitost/CRAP, změny testů/CI, nezávislé AI review), PASS (všechny povinné kontroly prošly), N/A (nepodporováno, není coverage) a SETUP REQUIRED (nejasné nastavení). Nepoužívat samotné CRAP jako bezpečnostní verdict. — **2. 12.:** ✅ PASS/REVIEW/FAIL/N/A/SETUP REQUIRED, CRAP jen REVIEW.
 - [x] **Nezávislost a tokeny:** lokální/CI testy bez LLM tokenů; druhý agent reviduje jen rizikové změny nebo podle nastavení. Pokud pracuje jen Ada nebo jen Nox, automatické kontroly fungují také a chybějící peer review zůstane viditelně pending/waived podle schválené politiky, ne fingovaný PASS. — **2. 12.:** ✅ Kontroly lokálně bez LLM; peer review B6 zvlášť, chybějící se ukazuje jako pending.
-- [ ] **Vynucení:** automatické blokování merge/nasazení vyžaduje skutečně zapojené branch protection/required checks nebo řízený release workflow; lokální dashboard sám o sobě změny na GitHubu nezablokuje. Výjimky a změny prahů jen s lidským schválením, auditní stopou a oddělenou rolí. — **2. 12.:** ⬜ Neaktivní: `main` nemá branch protection ani required checks (GitHub API 404, 2. 12.). Rozhoduje Michal.
+- [ ] **Vynucení:** automatické blokování merge/nasazení vyžaduje skutečně zapojené branch protection/required checks nebo řízený release workflow; lokální dashboard sám o sobě změny na GitHubu nezablokuje. Výjimky a změny prahů jen s lidským schválením, auditní stopou a oddělenou rolí. — **6. 12.:** ◐ Pro Agent Lease aktivní: protected main, required „Quality sandbox E2E“ a „Lint & test (Python 3.11/3.12/3.13)“, enforcement non_admins. Detailní administrační endpoint vrací integraci 403; není důkazem vypnuté ochrany. Ostatní repozitáře a release enforcement nejsou tímto ověřené.
 - [x] **Dashboard:** název repo/větev/commit, agent, čas, PASS/REVIEW/FAIL/N/A, seznam kontrol, odkaz na logy, historie. Bez zveřejňování tajných klíčů ani interního kódu. — **2. 12.:** ✅ Stránka Kvalita (repo, větev, commit, agent, výsledky, logy, historie).
 - [x] **E2E testy:** jeden Python projekt a jeden TS projekt, každý ve scénáři Ada sama, Nox sám a oba; ověřit detekci, PASS, FAIL, review, chybějící coverage, neznámý projekt i nemožnost obejít gate změnou testů. Další reálné projekty zapojovat postupně po dokončení jádra. — **2. 12.:** ✅ Python + TS fixture, role syntetické ([e2e](docs/test-results/b7-2/e2e.xml)).
 - [ ] **Dokumentace:** návod jednorázové instalace, volby pro jednotlivá repo, podporované jazyky, security model, recovery při výpadku a postup, jak zapojit Earth Pulse, LILI a Silikon Manager. Neodsunout implementaci samotného Agent Lease za termín 2. 12. 2026. — **2. 12.:** ◐ Návod runneru, plán aktivace a [postup pro další repozitář](docs/QUALITY_GATE_DALSI_REPOZITAR.md); poznámky k Earth Pulse/LILI/Silikon jsou odhad, neověřené během.
@@ -181,11 +202,11 @@ Zdroje: [System prompts](https://platform.claude.com/docs/en/release-notes/syste
 
 ## Nejbližší kroky
 
-1. Michal: restart PC → `agent-lease doctor` (bod 15).
-2. Ostrý test `claude -p` workeru (bod 11); limit se teď v místnosti po resetu
-   ukazuje jako „recovering“, worker ho zkusí s dalším úkolem.
-3. Zapnout failover `AGENT_LEASE_FALLBACKS` a otestovat přesun úkolu (bod 7, část 2).
-4. Zapnout Jev (`AGENT_LEASE_JEV=1` + klíč) — bez něj je jedinou branou heuristika.
+1. Dokončit lokální regrese a uchovat důkazy nových oprav; stav je nahoře.
+2. Po obnovení Adina limitu 8. 12. dokončit nezávislá review. Autor vlastní práci neschvaluje.
+3. Po review provést již Michalem schválené nasazení připraveného kandidáta po nové provozní kontrole. Samostatný úklid osiřelých indexů potřebuje vlastní schválení.
+4. S Michalem ověřit plný Windows/logon start a domluvit skutečnou společnou klientskou akceptaci.
+5. Další repozitáře a piloty řešit až po stabilním jádru. Jev a placené/external modely nezapínat automaticky.
 
 ## Historie
 
@@ -311,6 +332,6 @@ Zbývá na Michalovi, než z toho bude reálná ochrana:
 > STUDY / INSPIROVAT SE, priorita P1 pro následný pilot. Neodkládat dokončení A–D ani termín MVP. Bez samostatného souhlasu nic neinstalovat ani nenasazovat. [Technická rešerše a akceptační plán](docs/research/2026-12-01-cli-anything.md).
 
 - [ ] Ada: ověřit konkrétní upstream commit, implementaci Blender/Godot/LibreOffice, CLI-Hub, integrace klientů, licence, závislosti a bezpečnostní hranice.
-- [ ] Nox: nezávislá revize a srovnání s existujícím katalogem D, B7, lease/hooky a nativními CLI; nevytvářet duplicitní katalog ani orchestrátor.
+- [x] Nox: nezávislá revize a srovnání s existujícím katalogem D, B7, lease/hooky a nativními CLI; nevytvářet duplicitní katalog ani orchestrátor. — **6. 12.:** [Zdrojová revize](docs/research/2026-12-06-cli-anything-nox.md), upstream `34f5195`, 19 blobů ověřeno; INSPIROVAT SE, CLI-Hub nyní nepřidávat. Bez instalace či funkčního pilotu; Ada, licence a tranzitivní závislosti zůstávají otevřené.
 - [ ] Navrhnout omezený pilot s umělými daty, explicitními oprávněními, izolací a validací skutečných artefaktů; ověřit Windows/WSL, souběh, pády a odmítnutí nepovolených zápisů.
 - [ ] Po výslovném schválení pilotu porovnat čas, tokeny, spolehlivost a kvalitu proti nativním nástrojům; předložit rozhodnutí POUŽÍT / INSPIROVAT SE / VYNECHAT a rollback. Žádné automatické install/update přes CLI-Hub.

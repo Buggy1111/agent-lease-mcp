@@ -58,3 +58,15 @@ def test_windows_hello_login_in_real_browser(tmp_path: Path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_quarantine_in_real_browser(tmp_path: Path):
+    module = os.environ.get('PLAYWRIGHT_MODULE', '')
+    if not shutil.which('node') or not module or not Path(module).exists():
+        pytest.skip('nastav PLAYWRIGHT_MODULE na nainstalovaný playwright')
+    page = tmp_path / 'page.html'
+    page.write_text(PAGE_HTML)
+    script = Path(__file__).parent / 'ui' / 'quarantine_checks.cjs'
+    run = subprocess.run(['node', str(script)], capture_output=True, text=True, timeout=120, check=False,
+                         env={**os.environ, 'UI_PAGE_HTML': str(page)})
+    assert run.returncode == 0 and 'QUARANTINE PASS' in run.stdout, run.stdout + run.stderr

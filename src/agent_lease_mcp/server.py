@@ -295,9 +295,10 @@ def _visible_messages(messages: list[dict]) -> list[dict]:
         cached = None if trusted else _store.get_screen(message["id"])
         risk = 0.0 if trusted else max(heuristic_risk(text),
                                        float(cached["risk"]) if cached else 0.0)
-        approved = (message.get("kind") == "task"
-                    and message.get("recipient") == _settings.agent
-                    and message.get("state") in ("leased", "started")
+        approved = (message.get("recipient") == _settings.agent
+                    and (message.get("kind") == "chat"
+                         or (message.get("kind") == "task"
+                             and message.get("state") in ("leased", "started")))
                     and _store.quarantine_approved(message["id"], _settings.agent, text))
         if risk >= 0.7 and not approved:
             message = {**message, "text": QUARANTINE_TEXT.format(risk=risk),

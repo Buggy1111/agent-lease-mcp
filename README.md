@@ -258,7 +258,8 @@ never the only safeguard. Details in [ADR 0003](docs/adr/0003-jev-samostatny-gua
   and removes a stale limit; `agent-lease limits` shows active limits and
   fallback chains. `agent-lease doctor --json` reports delivery, receipts,
   worker health and failover readiness separately.
-- systemd units in `deploy/systemd/`, Windows/WSL starter in `deploy/windows/`.
+- systemd units in `deploy/systemd/`; [Windows/WSL starter and acceptance guide](deploy/windows/README.md)
+  covers all five services, native exit codes and the still-pending Windows logon test.
 
 Details (in Czech): [receipts](docs/ZPRAVY-A-POTVRZENI.md),
 [limits and failover](docs/LIMITY-A-FAILOVER.md), [Jev](docs/JEV.md).

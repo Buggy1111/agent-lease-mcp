@@ -203,6 +203,29 @@ function isSystem(m) {
   return m.agent === "broker" || (m.kind === "result" && /^✔ taking #/.test(m.text || ""));
 }
 
+let quarantineRows = [], quarantineTotal = 0;
+function renderQuarantine() {
+  const list = document.getElementById("quarantineList");
+  const query = document.getElementById("search").value.trim().toLocaleLowerCase("cs-CZ");
+  const rows = quarantineRows.filter(m => ["#" + m.id, m.text, m.agent, m.recipient, nameOf(m.agent), nameOf(m.recipient)].join(" ").toLocaleLowerCase("cs-CZ").includes(query));
+  document.getElementById("messageCount").textContent = `${rows.length} z ${quarantineTotal} zadržených zpráv a úkolů`;
+  const key = JSON.stringify([query, quarantineTotal, rows.map(m => [m.id, m.text, m.state, m.recipient, m.last_error, m.fix, m.quarantine])]);
+  if (list._key === key) return;
+  list._key = key;
+  list.innerHTML = '<p class="note">Obsah zadržela bezpečnostní kontrola. Agenti vidí jen upozornění; ty můžeš přečíst originál. Uvolnění zprávy povoluje pouze její čtení adresátem. Zobrazujeme nejvýše 200 položek, včetně starších než historie místnosti.</p>';
+  if (!rows.length) list.insertAdjacentHTML("beforeend", '<div class="empty">Žádné zadržené položky pro tento filtr.</div>');
+  rows.forEach(m => {
+    const card = document.createElement("div"); card.className = "bubble";
+    card.innerHTML = `<div class="meta">${tag("Zadrženo pro agenty", "warn")} #${m.id} · ${esc(nameOf(m.agent))} → ${esc(nameOf(m.recipient))}</div><details><summary>Přečíst původní ${m.kind === "task" ? "úkol" : "zprávu"}</summary><div class="detail-text">${esc(m.text)}</div></details>`;
+    renderTaskActions(m, card); list.appendChild(card);
+  });
+}
+function loadQuarantine() {
+  return fetch("/api/quarantine").then(r => { if (!r.ok) throw new Error(); return r.json(); })
+    .then(d => { quarantineRows = d.messages || []; quarantineTotal = d.total || 0; if (activeFilter === "quarantine") renderQuarantine(); })
+    .catch(() => { if (activeFilter === "quarantine") { const list = document.getElementById("quarantineList"); list._key = null; list.textContent = "Zadržené zprávy se nepodařilo načíst. Vyber filtr Zadržené znovu."; } });
+}
+
 function renderMessage(m, {live = false} = {}) {
   const previous = messageCache.get(m.id);
   const newLive = live && historyReady && !previous && m.id > highestMessageId;
@@ -218,12 +241,12 @@ function renderMessage(m, {live = false} = {}) {
   const fresh = !div;
   if (fresh) { div = document.createElement("div"); div.className = "bubble"; div.id = "msg-" + m.id; div.dataset.messageId = String(m.id); }
   const k = m.kind || "chat";
-  const structuralKey = JSON.stringify([m.text,m.kind,m.agent,m.recipient]);
+  const structuralKey = JSON.stringify([m.text,m.kind,m.agent,m.recipient,m.quarantine]);
   if (div.dataset.renderKey !== structuralKey) {
     div.dataset.renderKey = structuralKey;
     const to = m.recipient && m.recipient !== "*" ? `→ <span class="who">${esc(nameOf(m.recipient))}</span>` : "";
     const long = (m.text || "").length > 600 || (m.text || "").split(String.fromCharCode(10)).length > 8;
-    div.innerHTML = `<div class="meta"><span class="kind kind-${esc(k)}">${esc(KIND[k] || k)}</span><span class="who">${esc(nameOf(m.agent))}</span> ${to}<span class="message-time" title="Stáří podle poslední aktualizace"></span><span class="delivery-meta"></span><span class="num">#${m.id}</span></div><div class="text${long && !expandedMessages.has(m.id) ? " clip" : ""}">${esc(m.text)}</div><span class="completion-flash" aria-hidden="true"></span>`;
+    div.innerHTML = `<div class="meta"><span class="kind kind-${esc(k)}">${esc(KIND[k] || k)}</span><span class="who">${esc(nameOf(m.agent))}</span> ${to}<span class="message-time" title="Stáří podle poslední aktualizace"></span><span class="delivery-meta"></span><span class="num">#${m.id}</span></div><div class="text${long && !expandedMessages.has(m.id) ? " clip" : ""}">${esc(m.text)}</div>${m.quarantine?.held ? '<p class="note">Zadrženo pro agenty: bezpečnostní kontrola jim skryla obsah. Ty vidíš originál; zkontroluj jej před uvolněním.</p>' : ""}<span class="completion-flash" aria-hidden="true"></span>`;
     if (long) {
       const more = document.createElement("button"); more.className = "more";
       more.textContent = expandedMessages.has(m.id) ? "Sbalit" : "Zobrazit celé";
@@ -250,8 +273,8 @@ function renderMessage(m, {live = false} = {}) {
   const state = k === "task" && m.state ? taskState(m) : "";
   const receipt = m.recipient && m.recipient !== "*" && k !== "result" && m.agent !== "broker"
     ? m.accepted ? tag("✓ převzal" + (m.accept_note ? ": " + m.accept_note : ""),"ok") : m.seen ? tag("viděl, zatím nepřevzal","work") : tag("ještě nedoručeno") : "";
-  setHTMLIfChanged(div.querySelector(".delivery-meta"),state + receipt);
-  const actionsKey = JSON.stringify([m.state,m.recipient,m.last_error]);
+  setHTMLIfChanged(div.querySelector(".delivery-meta"),state + (m.quarantine?.held ? tag("Zadrženo pro agenty", "warn") : receipt));
+  const actionsKey = JSON.stringify([m.state,m.recipient,m.last_error,m.quarantine]);
   if (div._actionsKey !== actionsKey) { div.querySelector(".actions")?.remove(); renderTaskActions(m,div); div._actionsKey = actionsKey; }
   if (fresh) {
     const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
@@ -269,6 +292,16 @@ function renderMessage(m, {live = false} = {}) {
 }
 
 function renderTaskActions(m,div) {
+  if (m.kind === "chat" && m.quarantine?.can_approve) {
+    const actions = document.createElement("div"); actions.className = "actions";
+    const button = document.createElement("button"); button.className = "btn";
+    button.textContent = `Uvolnit zprávu pro ${nameOf(m.recipient)}`;
+    button.onclick = () => {
+      const reason = prompt("Proč je bezpečné zpřístupnit původní text adresátovi? Uvolnění nepovoluje spouštění úkolů. Důvod se zaznamená.");
+      if (reason?.trim()) post("/api/approve", {id: m.id, to: m.recipient, reason: reason.trim()}).then(ok => { if (ok) loadQuarantine(); });
+    };
+    actions.appendChild(button); div.appendChild(actions);
+  }
   if (m.kind === "task" && m.recipient && m.state) {
     const awaitingFixApproval = m.fix && m.state === "needs_review" && (m.last_error || "").startsWith("fix: waiting for the human");
     const actions = document.createElement("div");
@@ -430,6 +463,7 @@ function renderReviews(list) {
 
 function renderRoom(r) {
   lastRoomAt = Date.now();
+  if (activeFilter === "quarantine") loadQuarantine();
   if (r.me) { me = r.me; document.getElementById("humanBadge").textContent = String(me).slice(0, 1).toUpperCase(); }
   if (Object.prototype.hasOwnProperty.call(r, "quality_runs")) {
     const records = Array.isArray(r.quality_runs) ? r.quality_runs : [];
@@ -497,12 +531,12 @@ function syncHint() {
   const to = toEl.value === "*" ? "všem v místnosti" : nameOf(toEl.value);
   if (kind === "task") {
     hintEl.className = "task";
-    hintEl.textContent = `Úkol: ${to} ho převezme a udělá sám, klidně i na pozadí bez tebe. Posílej jen to, co má opravdu udělat.`;
+    hintEl.textContent = `Samostatný úkol pro: ${to}. Spustí nový běh bez kontextu tvého chatu s agentem. Uveď konkrétní zadání a projekt. Samotné „pokračuj“ patří do Zprávy.`;
   } else {
     hintEl.className = "";
     hintEl.textContent = `Zpráva pro: ${to}. Jen informace — přečte si ji, až se podívá do místnosti. Nic se samo nespustí.`;
   }
-  textEl.placeholder = kind === "task" ? "Popiš, co má udělat…" : "Napiš zprávu… (Enter pošle, Shift+Enter nový řádek)";
+  textEl.placeholder = kind === "task" ? "Konkrétní zadání a cesta k projektu…" : "Napiš zprávu… (Enter pošle, Shift+Enter nový řádek)";
 }
 
 function connect(since) {
