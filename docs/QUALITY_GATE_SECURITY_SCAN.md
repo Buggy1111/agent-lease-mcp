@@ -7,16 +7,21 @@ nepustí commit bez posouzení.
 ## Jak to funguje
 
 - Ve stejném kroku jako pokrytí a CRAP spustí sběrač v sandboxu připnutý Bandit
-  (`quality-tools-20261208/site`, Bandit 1.9.4, stevedore 5.10.0) nad Python soubory
-  neměnného snapshotu, bez testů (stejný rozsah jako CRAP). Bez sítě, bez modelu, zdarma.
+  (`quality-tools-20261208/site`, Bandit 1.9.4, stevedore 5.10.0) nad **všemi** Python soubory
+  neměnného snapshotu včetně testů, aby se rizikový kód nedal schovat do `test_*.py`.
+  Bez sítě, bez modelu, zdarma.
 - Ven jdou jen počty: kolik souborů se prohlédlo, kolik se nedalo zpracovat a kolik nálezů
   má závažnost i jistotu aspoň MEDIUM. Žádné cesty, názvy ani text kódu.
 - `# nosec` se ignoruje, projekt si vlastní nálezy umlčet nemůže.
+- Soubor větší než 1 MiB, symlink nebo soubor, který Bandit nezpracuje, se počítá jako
+  neznámý. Neúplný sken = REVIEW („Bandit scan incomplete“), nikdy čistý výsledek.
 - Kontrola **Security** zůstává PASS jen tehdy, když je nezávislé B6 review schválené
   **a** počet nálezů nepřekročí `sast_accepted_review` z operátorské politiky
   `~/.agent-lease/quality-runner.toml`. Jinak REVIEW. Zamítnuté review zůstává FAIL.
 - Hodnota u kontroly ukazuje např. `Bandit 56 findings, 56 accepted`.
-- Když Bandit chybí nebo selže, metrika se neuloží a bezpečnost řídí jen B6 (nikdy falešné PASS).
+- Když operátor sken zapnul (`sast_accepted_review` v politice) a výsledek chybí, Bandit selže
+  nebo něco nezpracoval, Security je REVIEW (fail-closed). Bez klíče v politice a u starších
+  běhů nebo jiných jazyků než Python rozhoduje jen B6.
 
 ## Mez (shortcut)
 
@@ -27,5 +32,5 @@ počet nezmění. Přísnější varianta = porovnání otisků nálezů proti b
 
 1. Nasadit kód s touto kontrolou (stará verze neznámý klíč politiky odmítne).
 2. V politice přepnout `mounts.site` na `quality-tools-20261208/site` s novým `tree_sha256`
-   a nastavit `sast_accepted_review` na naměřený výchozí stav (8. 12.: 56 na celém repozitáři).
+   a nastavit `sast_accepted_review` na naměřený výchozí stav (8. 12.: 68 na celém repozitáři včetně testů, 164 souborů).
 3. Ostrý `agent-lease quality check` na main: hodnota Security musí ukázat počet Bandit nálezů.

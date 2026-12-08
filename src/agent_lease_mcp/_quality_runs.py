@@ -107,18 +107,26 @@ def _command_result(observation: CommandObservation) -> tuple[Status, str]:
     return Status.PASS, "Configured command exited successfully."
 
 
-def _sast(evidence: dict) -> tuple[int, int] | None:
-    """Bandit counts from the trusted coverage observation; older runs have none."""
+def _sast(evidence: dict) -> tuple[int | None, int] | None:
+    """Bandit counts from the trusted coverage observation.
+
+    None = scanning not expected (older runs, policy without the key, non-Python).
+    (None, accepted) = expected but incomplete: fail closed to REVIEW, never a clean scan.
+    """
     # shortcut: accepted debt is a COUNT, like CRAP; swapping a fixed finding for a new one
     # stays PASS. Upgrade: compare per-finding fingerprints against the policy_base run.
+    sandbox = evidence.get("sandbox") or {}
+    if "sast_accepted_review" not in sandbox or evidence.get("language") != "python":
+        return None
+    accepted = sandbox["sast_accepted_review"]
+    accepted = accepted if type(accepted) is int and 0 <= accepted <= 10000 else 0
     for o in evidence.get("observations", []):
         metrics = o.get("metrics") or {}
         if (o.get("check") == "coverage" and o.get("exit_code") == 0 and metrics.get("sast_known")
+                and not metrics.get("sast_unknown")
                 and not (o.get("interrupted") or o.get("timed_out") or o.get("output_limited"))):
-            accepted = (evidence.get("sandbox") or {}).get("sast_accepted_review", 0)
-            accepted = accepted if type(accepted) is int and 0 <= accepted <= 10000 else 0
             return metrics.get("sast_review", 0), accepted
-    return None
+    return None, accepted
 
 
 class QualityRunsMixin:
@@ -291,10 +299,13 @@ class QualityRunsMixin:
                 sast = _sast(evidence)
                 if sast is not None:
                     review_count, accepted = sast
-                    item["value"] = f"Bandit {review_count} findings, {accepted} accepted"
-                    if review_count > accepted and item["status"] == Status.PASS.value:
+                    item["value"] = (f"Bandit {review_count} findings, {accepted} accepted" if review_count is not None
+                                     else "Bandit scan incomplete")
+                    if item["status"] == Status.PASS.value and (review_count is None or review_count > accepted):
                         item["status"] = Status.REVIEW.value
-                        item["detail"] = "Static security scan found more findings than the operator accepted."
+                        item["detail"] = ("Static security scan did not complete; a clean result is not assumed."
+                                          if review_count is None else
+                                          "Static security scan found more findings than the operator accepted.")
             public_checks[name] = item
             checks.append(Check(name, Status(item["status"]), item["required"], item["detail"]))
         policy_approval = con.execute("SELECT approved_by,approved_at FROM quality_policy_approvals WHERE run_id=?",

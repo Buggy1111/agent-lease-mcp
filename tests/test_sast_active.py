@@ -29,17 +29,21 @@ def test_bandit_counts_project_findings_and_ignores_nosec(tmp_path, monkeypatch)
     (tmp_path / "tests").mkdir()
     risky = "import subprocess\n\ndef run(cmd):\n    return subprocess.call(cmd, shell=True)  # nosec TEST ONLY\n"
     (tmp_path / "src" / "app.py").write_text(risky)
-    (tmp_path / "tests" / "test_app.py").write_text(risky)  # tests are out of scope, like CRAP
+    (tmp_path / "tests" / "test_app.py").write_text(risky)  # hiding code in tests must not narrow the scan
     (tmp_path / "src" / "clean.py").write_text("answer = 42\n")
+    (tmp_path / "src" / "huge.py").write_text("#" * (1024**2 + 1))
+    (tmp_path / "src" / "broken.py").write_text("def (:\n")
     metric = quality_collect.sast_metric(tmp_path)
-    assert metric == {"sast_known": 2, "sast_unknown": 0, "sast_review": 1}
+    assert metric == {"sast_known": 3, "sast_unknown": 2, "sast_review": 2}
 
 
-def test_missing_bandit_is_no_metric(tmp_path, monkeypatch):
+def test_missing_bandit_is_recorded_as_unknown(tmp_path, monkeypatch):
     for name in ("bandit", "bandit.core"):
         monkeypatch.setitem(sys.modules, name, None)  # ImportError, even after an earlier real import
-    (tmp_path / "app.py").write_text("answer = 42\n")
-    assert quality_collect.sast_metric(tmp_path) == {}
+    monkeypatch.setattr(quality_collect, "crap_metric", lambda report, source: {})
+    (tmp_path / "coverage.json").write_text('{"files": {}, "totals": {"covered_lines": 1, "num_statements": 1}}')
+    metric = quality_collect.collect(tmp_path, tmp_path)
+    assert (metric["covered"], metric["sast_known"], metric["sast_unknown"], metric["sast_review"]) == (1, 0, 1, 0)
 
 
 @pytest.mark.parametrize("toml,ok", [("54", 54), ("0", 0), ("-1", None), ("true", None), ('"5"', None)])
@@ -55,20 +59,24 @@ def test_operator_accepted_sast_debt_is_validated(fixture, toml, ok):  # noqa: F
 
 
 @pytest.mark.parametrize("accepted,found,expected", [
-    (5, 5, "PASS"), (5, 6, "REVIEW"), (0, 1, "REVIEW"), (None, 1, "REVIEW"), ("x", 1, "REVIEW"), (None, None, "PASS")])
+    (5, 5, "PASS"), (5, 6, "REVIEW"), (0, 1, "REVIEW"), ("x", 1, "REVIEW"),
+    (None, 1, "PASS"),        # policy without the key: scanning not expected (older runs)
+    (5, None, "REVIEW"),      # expected but no scan result: fail closed
+    (5, "unknown", "REVIEW")])  # a file the scan could not read: fail closed
 def test_security_review_only_above_accepted_findings(store, repo, accepted, found, expected):  # noqa: F811
     from test_quality import CONFIG
     python_project(repo, CONFIG + '\n[checks.coverage]\ncommand=["python","coverage.py"]\n')
     plan = inspect_repository(repo, commit(repo, {"src/app.py": "answer = 42\n"}))
     review(store, plan)
-    extra = {} if found is None else {"sast_known": 3, "sast_review": found}
+    extra = ({} if found is None else {"sast_known": 3, "sast_unknown": 1, "sast_review": 0} if found == "unknown"
+             else {"sast_known": 3, "sast_review": found})
     metric = MetricObservation("coverage.py", 90, 100, **extra)
     outcomes = tuple(replace(CommandObservation(c.name, 0, False, 20, 0, hashlib.sha256(b"").hexdigest()),
                              metrics=metric if c.name == "coverage" else None) for c in plan.checks if c.command)
     sandbox = {} if accepted is None else {"sast_accepted_review": accepted}
     run = store._quality_record_run("codex", plan, outcomes, execution_id=uuid.uuid4().hex, sandbox=sandbox)
     assert run["checks"]["security"]["status"] == expected
-    if found is not None:
+    if accepted is not None and type(found) is int:
         assert f"Bandit {found} findings" in run["checks"]["security"]["value"]
 
 

@@ -152,26 +152,23 @@ def crap_metric(report: dict, source: Path) -> dict:
 
 
 def sast_metric(source: Path) -> dict:
-    """Operator-pinned Bandit over the snapshot's non-test Python; counts only, no paths or text.
+    """Operator-pinned Bandit over ALL Python of the snapshot; counts only, no paths or text.
 
-    `# nosec` is ignored: the project must not be able to silence its own findings.
+    Nothing the project controls narrows the scope: `# nosec` is ignored, tests are scanned
+    too, and oversized, symlinked or unparseable files count as unknown (REVIEW, not clean).
     """
     sys.path.insert(0, "/tools/site")  # operator-pinned read-only tools, never /work
-    try:
-        from bandit.core import config, manager
-    except ImportError:
-        return {}
-    files = [str(p) for p in sorted(source.rglob("*.py"))
-             if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2
-             and not p.name.startswith("test_")
-             and not any(part in {"tests", "test", "__tests__"} for part in p.relative_to(source).parts)]
-    if not files or len(files) > 10000:
-        return {}
+    from bandit.core import config, manager  # ImportError -> caller records unknown
+    candidates = sorted(source.rglob("*.py"))
+    files = [str(p) for p in candidates if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2]
+    unknown = len(candidates) - len(files)
+    if len(files) > 10000:
+        return {"sast_known": 0, "sast_unknown": 1, "sast_review": 0}
     bandit = manager.BanditManager(config.BanditConfig(), "file", quiet=True, ignore_nosec=True)
     bandit.discover_files(files, recursive=False)
     bandit.run_tests()
     skipped = len(bandit.skipped)
-    return {"sast_known": len(files) - skipped, "sast_unknown": skipped,
+    return {"sast_known": len(files) - skipped, "sast_unknown": unknown + skipped,
             "sast_review": len(bandit.get_issue_list(sev_level="MEDIUM", conf_level="MEDIUM"))}
 
 
