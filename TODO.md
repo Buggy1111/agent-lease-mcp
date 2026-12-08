@@ -1,7 +1,7 @@
 # Agent Lease MCP – TODO
 
-**Aktuální přehled: 6. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
-Nové lokální změny čekají na nezávislé review a schválené nasazení; nejsou automaticky v provozu.
+**Aktuální přehled: 8. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
+Reviews #97–#105 schválená (Ada), sloučená v main a nasazená jako `runtime-f8489e5` ([záznam](docs/test-results/2026-12-08-deploy-f8489e5.md)).
 
 ## Co teď skutečně zbývá
 
@@ -9,16 +9,16 @@ Nové lokální změny čekají na nezávislé review a schválené nasazení; n
 |---|---|---|
 | Jádro, opravy, limity, review | Broker, nájmy, cgroup dohled, checkpointy, B3/B4/B6, C a rozpočty implementované a nasazené. Staré reviews #15/#16/#19 jsou uzavřené, oprava `056f5b9` je v main. | Neimplementovat znovu; další chyba až podle konkrétního důkazu. |
 | B7 a GitHub | Automatická lokální brána pro Agent Lease, Python/TS, coverage a Python CRAP. `main` má čtyři required checks pro neadministrátory. | Zůstává ostrá společná akceptace modelů, neznámá příčina run 77 a integrace dalších repozitářů. |
-| Koordinátor a dlouhé testy | Syntetický 24h chaos PASS; periodický broker+B7 Python/TS: čtyři cykly, osm SIGKILL, PASS. | Review #97–101 od Ady po úterním resetu; raw DB/efekty 24h testu v /tmp již chybí, viz mez důkazů v záznamu. Skutečné modely a delší společný náhodný chaos stále nedoložené. V provozu chybí `coordinator.toml`; živé plány vyžadují zvláštní schválení. |
-| Karanténa ve webu | Lokálně hotový filtr Zadržené, starší zprávy, čitelné vysvětlení a lidské uvolnění chatu pro adresáta. [Ověření](docs/test-results/2026-12-06-web-quarantine.md). | Nezávislé review a schválené nasazení. |
-| „Pokračuj“ z webu | Lokálně opraveno: holé pokračuj se posílá jako zpráva, nikoli nový izolovaný úkol bez kontextu. [Ověření](docs/test-results/2026-12-06-web-continuation.md). | Nezávislé review a schválené nasazení. |
-| Retence a databáze | Lokálně opravena příčina osiřelých priorit/cest; fix/research evidence se zachovává. Oprava 57 FK ověřena na soukromé kopii bez změny zpráv či doručenek. [Ověření](docs/test-results/2026-12-06-retention-integrity.md). | Provozních 57 osiřelých indexů zůstává; údržba dat a nasazení až po schválení. Archivace hotových workflow je odložená. |
-| Kandidát nasazení | Offline wheel/sdist ze zdroje `f8489e5`, shoda 87 souborů, MCP/HTTP/broker smoke a návratová kompatibilita PASS. [Manifest a postup](docs/test-results/2026-12-06-deploy-preflight.md). | Michal 6. 12. nasazení konkrétního kandidáta schválil; souhlas po review neopakovat. Čeká nezávislé review #102/#103. Oddělený runtime je připravený a ověřený, žádné přepnutí neproběhlo. |
-| Windows/WSL | Skutečný restart WSL PASS 6. 11.; lokálně opraven launcher pro všech pět služeb a native exit kódy, [návod a meze](deploy/windows/README.md). | Funkční testy skriptu nyní blokuje RemoteSigned pro WSL cestu; neobcházet. Review, schválená instalace launcheru a plný Windows/logon test stále zbývají. |
+| Koordinátor a dlouhé testy | Syntetický 24h chaos PASS; periodický broker+B7 Python/TS: čtyři cykly, osm SIGKILL, PASS. | Reviews #97–101 schválená 8. 12.; raw DB/efekty 24h testu v /tmp již chybí, viz mez důkazů v záznamu. Skutečné modely a delší společný náhodný chaos stále nedoložené. V provozu chybí `coordinator.toml`; živé plány vyžadují zvláštní schválení. |
+| Karanténa ve webu | Lokálně hotový filtr Zadržené, starší zprávy, čitelné vysvětlení a lidské uvolnění chatu pro adresáta. [Ověření](docs/test-results/2026-12-06-web-quarantine.md). Review #102, nasazeno 8. 12. | Hotovo; doladění UX webu příští týden (Michal). |
+| „Pokračuj“ z webu | Lokálně opraveno: holé pokračuj se posílá jako zpráva, nikoli nový izolovaný úkol bez kontextu. [Ověření](docs/test-results/2026-12-06-web-continuation.md). Review #102, nasazeno 8. 12. | Hotovo. |
+| Retence a databáze | Lokálně opravena příčina osiřelých priorit/cest; fix/research evidence se zachovává. Oprava 57 FK ověřena na soukromé kopii bez změny zpráv či doručenek. [Ověření](docs/test-results/2026-12-06-retention-integrity.md). | Kód nasazen 8. 12. Provozních 57 osiřelých indexů zůstává; jejich úklid až po zvláštním schválení. Archivace hotových workflow je odložená. |
+| Kandidát nasazení | Offline wheel/sdist ze zdroje `f8489e5`, shoda 87 souborů, MCP/HTTP/broker smoke a návratová kompatibilita PASS. [Manifest a postup](docs/test-results/2026-12-06-deploy-preflight.md). | Hotovo: review #102/#103 schválena, 8. 12. nasazeno (Ada, Michalův souhlas). |
+| Windows/WSL | Skutečný restart WSL PASS 6. 11.; lokálně opraven launcher pro všech pět služeb a native exit kódy, [návod a meze](deploy/windows/README.md). | Funkční testy skriptu nyní blokuje RemoteSigned pro WSL cestu; neobcházet. Review #104 schváleno. Instalace launcheru a plný Windows/logon test zbývají (Michal). |
 | Budoucí rozšíření | D12/D13 a katalog mají omezené piloty. Ponytail/Graphify posudky hotové. | Plné A/B měření, další jazyky/projekty, CLI-Anything, nové skills a desktop jsou odložené; piloty či instalace vyžadují zvláštní schválení. Právní původ příspěvků potvrzuje vlastník. |
 
-Provoz ověřen pouze čtením: `runtime-c9106cb`, všech 70 Python souborů shodných s main,
-SQLite 3.53.1, integrity_check=ok. Neplatné FK nejsou vydávány za čistou databázi.
+Provoz 8. 12.: `runtime-f8489e5` (dříve `runtime-c9106cb`, všech 70 Python souborů shodných s main,
+SQLite 3.53.1, integrity_check=ok). Neplatné FK nejsou vydávány za čistou databázi.
 [Přesný stav a meze kontroly](docs/test-results/2026-12-06-todo-status.md).
 
 ## Podrobnosti původního zadání
