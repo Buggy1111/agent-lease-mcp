@@ -151,6 +151,30 @@ def crap_metric(report: dict, source: Path) -> dict:
             "crap_max_milli": maximum if known else None}
 
 
+def sast_metric(source: Path) -> dict:
+    """Operator-pinned Bandit over the snapshot's non-test Python; counts only, no paths or text.
+
+    `# nosec` is ignored: the project must not be able to silence its own findings.
+    """
+    sys.path.insert(0, "/tools/site")  # operator-pinned read-only tools, never /work
+    try:
+        from bandit.core import config, manager
+    except ImportError:
+        return {}
+    files = [str(p) for p in sorted(source.rglob("*.py"))
+             if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2
+             and not p.name.startswith("test_")
+             and not any(part in {"tests", "test", "__tests__"} for part in p.relative_to(source).parts)]
+    if not files or len(files) > 10000:
+        return {}
+    bandit = manager.BanditManager(config.BanditConfig(), "file", quiet=True, ignore_nosec=True)
+    bandit.discover_files(files, recursive=False)
+    bandit.run_tests()
+    skipped = len(bandit.skipped)
+    return {"sast_known": len(files) - skipped, "sast_unknown": skipped,
+            "sast_review": len(bandit.get_issue_list(sev_level="MEDIUM", conf_level="MEDIUM"))}
+
+
 def collect(work: Path, source: Path) -> dict:
     report = read_report(work, ("coverage.json",))
     try:
@@ -160,6 +184,10 @@ def collect(work: Path, source: Path) -> dict:
                 metric.update(crap_metric(report, source))
             except Exception:  # noqa: BLE001 -- optional analysis failure is N/A, never PASS
                 metric.update(crap_known=0, crap_unknown=1, crap_review=0, crap_max_milli=None)
+            try:
+                metric.update(sast_metric(source))
+            except Exception:  # noqa: BLE001 -- a broken scan is N/A, never a clean result
+                metric.update(sast_known=0, sast_unknown=1, sast_review=0)
             return metric
         report = read_report(work, ("coverage", "coverage-summary.json"))
         return line_metric(report, "istanbul") if report is not None else {}
