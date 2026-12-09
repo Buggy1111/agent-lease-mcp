@@ -43,3 +43,14 @@ Postup: zastavit nové starty a ověřit, že nic neběží; vrátit `current` n
 ze zálohy (starý runtime klíč `sast_accepted_review` neumí); restartovat všech pět služeb.
 
 Běžící relace Claude Code a Codexu mají MCP server ze starého runtime, dokud se znovu nepřipojí.
+
+## Doplněk 9. 12. odpoledne
+
+- Review #109 (lease tokeny v konstantním čase) schválené, sloučené `b9761ce` a nasazené jako
+  `runtime-b9761ce` stejným postupem (shoda souborů, interop 22 nástrojů, nečinnost před přepnutím).
+  Záloha: `deploy-backup-20261209-1659-ada-b9761ce`; návrat na `runtime-4c0e7e7`.
+- Nestabilní FAIL testů v B7 (běhy 83, 85, 86, 88, i u commitů jen s dokumentací): reprodukce ve
+  skutečném sandboxu s uloženým výstupem a limity příkazu (0,75 CPU, 1 GiB bez swapu, 128 procesů)
+  ukázala `test_secret_scan::test_repeated_assignments_stay_linear` (1,6 s wall clock při limitu 1 s).
+  Bez těchto limitů 4× PASS i pod zátěží. Oprava (review #110): CPU čas s limitem 5 s; poté 4× PASS
+  se stejnými limity. Že stejnou příčinu měl i run 77, je pravděpodobné, ale neprokázané.
