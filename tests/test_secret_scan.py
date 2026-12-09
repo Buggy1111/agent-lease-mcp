@@ -153,9 +153,12 @@ def test_long_lines_do_not_backtrack_catastrophically():
     import time
     for line in ["+token=" + "a1" * 50000, "+token = " + "a" * 100000 + "(",
                  '+password = "' + "1a" * 50000, "+" + "token " * 20000 + "= x"]:
-        started = time.monotonic()
+        # CPU time with headroom, not a 1 s wall clock: B7 throttles to 0.75 CPU and the old bound
+        # flaked (runs 83/85/86/88, 9. 12.). Linear scans take ~0.2–0.5 s; catastrophic backtracking
+        # on these sizes takes minutes, so the guard keeps its meaning.
+        started = time.process_time()
         scan_diff(diff_of([line]))
-        assert time.monotonic() - started < 1.0, line[:40]
+        assert time.process_time() - started < 5.0, line[:40]
 
 
 def test_long_values_and_aligned_assignments_are_still_found():
@@ -189,6 +192,9 @@ def test_repeated_assignments_stay_linear():
                  "+" + 'token="' * 20000,
                  "+" + "token:a1" * 30000 + "(", "+" + "token " * 30000 + "=" + " " * 50000 + "(",
                  "+" + "a" * 200000 + "token" * 20000]:
-        started = time.monotonic()
+        # CPU time with headroom, not a 1 s wall clock: B7 throttles to 0.75 CPU and the old bound
+        # flaked (runs 83/85/86/88, 9. 12.). Linear scans take ~0.2–0.5 s; catastrophic backtracking
+        # on these sizes takes minutes, so the guard keeps its meaning.
+        started = time.process_time()
         scan_diff(diff_of([line]))
-        assert time.monotonic() - started < 1.0, line[:40]
+        assert time.process_time() - started < 5.0, line[:40]
