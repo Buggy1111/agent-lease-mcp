@@ -23,6 +23,7 @@ from ._store_common import (
     _limit,
     _row_to_job,
     _row_to_message,
+    _same_token,
 )
 from .config import (
     MAX_PATHS_PER_CLAIM,
@@ -238,7 +239,7 @@ class MessagingMixin:
                     (message_id, recipient),
                 ).fetchone()
                 held = d is not None and d["state"] in HELD
-                if held and not (lease_token and lease_token == d["lease_token"]):
+                if held and not _same_token(lease_token, d["lease_token"]):
                     return False  # drží ho worker — nepřebírat
                 # prošlý lease už nepatří nikomu (Nox #545/2)
                 if held and (d["lease_until"] is None or d["lease_until"] <= now):
