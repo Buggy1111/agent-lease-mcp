@@ -12,6 +12,8 @@ import hashlib
 import secrets
 import time
 
+from ._store_common import _same_token
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS task_usage (
     message_id            INTEGER NOT NULL,
@@ -72,11 +74,11 @@ class UsageMixin:
             con.execute("BEGIN IMMEDIATE")
             now = time.time()
             held = con.execute(
-                "SELECT attempts FROM deliveries WHERE message_id=? AND recipient=? "
-                "AND lease_token=? AND state='started' AND lease_until>?",
-                (int(message_id), recipient, lease_token or "", now),
+                "SELECT attempts, lease_token FROM deliveries WHERE message_id=? AND recipient=? "
+                "AND state='started' AND lease_until>?",
+                (int(message_id), recipient, now),
             ).fetchone()
-            if held is None:
+            if held is None or not _same_token(lease_token, held["lease_token"]):
                 return None
             cur = con.execute(
                 "INSERT INTO task_usage(message_id, recipient, attempt, at, source, report_key_hash, "
@@ -155,11 +157,11 @@ class UsageMixin:
             con.execute("BEGIN IMMEDIATE")
             now = time.time()
             held = con.execute(
-                "SELECT attempts FROM deliveries WHERE message_id=? AND recipient=? "
-                "AND lease_token=? AND state IN ('leased','started') AND lease_until>?",
-                (int(message_id), recipient, lease_token or "", now),
+                "SELECT attempts, lease_token FROM deliveries WHERE message_id=? AND recipient=? "
+                "AND state IN ('leased','started') AND lease_until>?",
+                (int(message_id), recipient, now),
             ).fetchone()
-            if held is None:
+            if held is None or not _same_token(lease_token, held["lease_token"]):
                 return False
             row = con.execute(
                 "SELECT report_key_hash FROM task_usage WHERE message_id=? AND recipient=? "
