@@ -29,7 +29,8 @@ Sloučeno v main `4c0e7e7`; `src/` je shodné s `98d1611`. Návod: [QUALITY_GATE
 - Ostrý B7 běh 84 (požadavek 79) na `4c0e7e7`:
   - tests/lint/build: PASS; coverage 82,57 %: PASS; CRAP: report only, 45 accepted;
   - **Security: `Bandit 68 findings, 68 accepted`**, sandbox: 164 souborů, 0 neznámých, `sast_scanned=true`;
-  - celkově REVIEW jen proto, že slučovací commit nemá vlastní B6 review (očekávané). Bandit nad dluhem REVIEW nezpůsobil.
+  - celkově REVIEW: čeká nezávislé B6 review slučovacího commitu i lidské schválení změn politiky
+    (proti `policy_base` `c9106cb`) pro běh 84. Bandit zůstal na přijatém limitu a REVIEW nezpůsobil.
 - Automatický běh 83 na `98d1611` (ještě starý runtime) skončil FAIL testů; stejné testy prošly
   v běhu 82 (`e29bb68`) i v běhu 84 a celá sada lokálně 1350 PASS. Běžel souběžně s lokální plnou sadou
   a E2E, tedy pod zátěží; raw výstup se neukládá, příčina se nevydává za prokázanou.
