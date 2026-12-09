@@ -204,11 +204,9 @@ Zdroje: [System prompts](https://platform.claude.com/docs/en/release-notes/syste
 
 ## Nejbližší kroky
 
-1. Dokončit lokální regrese a uchovat důkazy nových oprav; stav je nahoře.
-2. Po obnovení Adina limitu 8. 12. dokončit nezávislá review. Autor vlastní práci neschvaluje.
-3. Po review provést již Michalem schválené nasazení připraveného kandidáta po nové provozní kontrole. Samostatný úklid osiřelých indexů potřebuje vlastní schválení.
-4. S Michalem ověřit plný Windows/logon start a domluvit skutečnou společnou klientskou akceptaci.
-5. Další repozitáře a piloty řešit až po stabilním jádru. Jev a placené/external modely nezapínat automaticky.
+1. Michal ve webu (Kvalita) posoudí a případně schválí změny testů/CI/pravidel proti `policy_base` `c9106cb`; agent to za něj neschvaluje.
+2. S Michalem ověřit plný start po přihlášení do Windows a domluvit společnou akceptaci se skutečnými modely.
+3. Další repozitáře a piloty řešit po stabilizaci jádra. Jev a placené/external modely nezapínat automaticky.
 
 ## Historie
 
