@@ -10,6 +10,7 @@ import ast
 import ctypes
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -151,6 +152,78 @@ def crap_metric(report: dict, source: Path) -> dict:
             "crap_max_milli": maximum if known else None}
 
 
+TOOLS_SITE = Path("/tools/site")
+
+
+def sast_metric(source: Path) -> dict:
+    """Operator-pinned Bandit over ALL Python of the snapshot; counts only, no paths or text.
+
+    Nothing the project controls narrows the scope: `# nosec` is ignored, tests are scanned
+    too, and oversized, symlinked or unparseable files count as unknown (REVIEW, not clean).
+    """
+    sys.path.insert(0, str(TOOLS_SITE))  # operator-pinned read-only tools, never /work
+    from stevedore import _cache
+    # Review #107: stevedore trusts an on-disk entry-point cache the project could write
+    # (shared HOME, or a temp dir it could race). Keep it in memory only, built from the
+    # pinned sys.path, before Bandit's managers are built at import time. Module-level
+    # helpers are bound methods of the import-time cache, so rebind them too.
+    _cache._c = private = _cache.Cache(cache_dir=os.devnull)
+    private._get_data_for_path = lambda path: _cache._build_cacheable_data()
+    _cache.get_group_all, _cache.get_group_named = private.get_group_all, private.get_group_named
+    _cache.get_single = private.get_single
+    from bandit.core import config, extension_loader, manager, tester  # ImportError -> unknown
+    for group in ("bandit.plugins", "bandit.blacklists"):
+        if {(ep.name, ep.value) for ep in _cache.get_group_all(group)} != _pinned_entry_points(TOOLS_SITE, group):
+            raise RuntimeError("Bandit rule set differs from the pinned distribution")
+    # stevedore logs and drops an entry point that fails to load: compare what actually loaded.
+    loaded = {"bandit.plugins": extension_loader.MANAGER.plugins,
+              "bandit.blacklists": list(extension_loader.MANAGER.blacklists_mgr)}
+    for group, extensions in loaded.items():
+        if _loaded(extensions) != _pinned_entry_points(TOOLS_SITE, group):
+            raise RuntimeError("Bandit rule set differs from the pinned distribution")
+    candidates = sorted(p for suffix in ("*.py", "*.pyw") for p in source.rglob(suffix))  # Bandit defaults
+    files = [str(p) for p in candidates if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2]
+    unknown = len(candidates) - len(files)
+    if len(files) > 10000:
+        return {"sast_known": 0, "sast_unknown": 1, "sast_review": 0}
+    rule_errors = []
+    original = tester.BanditTester.report_error
+    # Bandit only logs a crashing rule and goes on; a crashed rule is an incomplete scan.
+    tester.BanditTester.report_error = staticmethod(lambda *args: rule_errors.append(1))
+    try:
+        bandit = manager.BanditManager(config.BanditConfig(), "file", quiet=True, ignore_nosec=True)
+        bandit.discover_files(files, recursive=False)
+        bandit.run_tests()
+    finally:
+        tester.BanditTester.report_error = original
+    skipped = len(bandit.skipped)
+    return {"sast_scanned": True, "sast_known": len(files) - skipped,
+            "sast_unknown": unknown + skipped + len(rule_errors),
+            "sast_review": len(bandit.get_issue_list(sev_level="MEDIUM", conf_level="MEDIUM"))}
+
+
+def _loaded(extensions) -> set[tuple[str, str]]:
+    return {(e.name, e.entry_point.value) for e in extensions}
+
+
+def _pinned_entry_points(site: Path, group: str) -> set[tuple[str, str]]:
+    """The rule set declared by the pinned, read-only Bandit distribution itself."""
+    import configparser
+    [dist] = site.glob("bandit-*.dist-info")
+    parser = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+    parser.optionxform = str
+    parser.read(dist / "entry_points.txt")
+    return {(name, value.strip()) for name, value in parser[group].items()}
+
+
+def _with_sast(metric: dict, source: Path) -> dict:
+    try:
+        metric.update(sast_metric(source))
+    except Exception:  # noqa: BLE001 -- a broken scan is N/A, never a clean result
+        metric.update(sast_scanned=False, sast_known=0, sast_unknown=1, sast_review=0)
+    return metric
+
+
 def collect(work: Path, source: Path) -> dict:
     report = read_report(work, ("coverage.json",))
     try:
@@ -160,9 +233,10 @@ def collect(work: Path, source: Path) -> dict:
                 metric.update(crap_metric(report, source))
             except Exception:  # noqa: BLE001 -- optional analysis failure is N/A, never PASS
                 metric.update(crap_known=0, crap_unknown=1, crap_review=0, crap_max_milli=None)
-            return metric
+            return _with_sast(metric, source)
         report = read_report(work, ("coverage", "coverage-summary.json"))
-        return line_metric(report, "istanbul") if report is not None else {}
+        # Mixed repositories: Python in a JS-configured project is scanned too (review #107).
+        return _with_sast(line_metric(report, "istanbul"), source) if report is not None else {}
     except (ValueError, TypeError, KeyError, RecursionError):
         return {}
 
@@ -192,7 +266,18 @@ def main() -> int:
                 code = child.returncode = os.waitstatus_to_exitcode(status)
                 break
         metric = {}
-        if code == 0 and check == "coverage":
+        if code == 0 and check == "coverage" and os.getpid() == 1:
+            # Trusted analysis must not share the namespace with leftover project processes.
+            # As namespace PID 1, kill(-1) reaches every other process here but not us.
+            try:
+                os.kill(-1, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            while True:
+                try:
+                    os.waitpid(-1, 0)
+                except ChildProcessError:
+                    break
             try:
                 metric = collect(Path("/work"), Path("/snapshot"))
             except Exception:  # noqa: BLE001 -- bad metrics cannot turn command success into a fake metric

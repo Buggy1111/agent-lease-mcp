@@ -126,7 +126,7 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
     try:
         policy = tomllib.loads(raw.decode())
         if (set(policy) - {"version", "enabled", "automatic", "repositories", "policy_bases", "mounts", "tools", "timeout_seconds",
-                                 "crap_accepted_review"}
+                                 "crap_accepted_review", "sast_accepted_review"}
                 or policy.get("version") != 1 or type(policy.get("version")) is not int
                 or policy.get("enabled") is not True):
             raise ValueError
@@ -146,6 +146,11 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
         # Přijatý dluh CRAP (operátor): REVIEW jen když rizikových funkcí přibude (3. 12. 2026).
         crap_accepted = policy.get("crap_accepted_review", 0)
         if type(crap_accepted) is not int or not 0 <= crap_accepted <= 10000:
+            raise ValueError
+        # Přijatý dluh bezpečnostního skenu (Bandit, operátor; Michal 8. 12. 2026).
+        # Absent = scan off (B6 alone decides); explicit 0 = scan on with no accepted findings.
+        sast_accepted = policy.get("sast_accepted_review")
+        if sast_accepted is not None and (type(sast_accepted) is not int or not 0 <= sast_accepted <= 10000):
             raise ValueError
         if len(policy.get("mounts", {})) > 8 or len(policy["tools"]) > 32:
             raise ValueError
@@ -191,7 +196,7 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise SetupRequired("Runner policy is invalid, project is not allowed, or a tool pin changed.") from None
     return {"mounts": mounts, "tools": tools, "timeout": timeout,
-            "policy_base": policy_base, "crap_accepted": crap_accepted,
+            "policy_base": policy_base, "crap_accepted": crap_accepted, "sast_accepted": sast_accepted,
             "sha256": hashlib.sha256(raw).hexdigest()}
 
 
@@ -416,6 +421,14 @@ def _task_valid(store, agent: str, repository: str, task_id: int | None, lease_t
                 and row["project"] == repository)
 
 
+def sandbox_evidence(policy: dict, limits: dict) -> dict:
+    evidence = {"policy_sha256": policy["sha256"], "crap_accepted_review": policy["crap_accepted"],
+                "limits": limits, "network": "loopback_only"}
+    if policy["sast_accepted"] is not None:  # absent key = scan off; explicit 0 stays on
+        evidence["sast_accepted_review"] = policy["sast_accepted"]
+    return evidence
+
+
 def run_quality(store, agent: str, repo: str, commit: str = "HEAD", base: str | None = None,
                 *, task_id: int | None = None, lease_token: str | None = None) -> dict:
     """Broker-owned execution, never accepts statuses/logs/commands from its caller."""
@@ -488,9 +501,7 @@ def run_quality(store, agent: str, repo: str, commit: str = "HEAD", base: str | 
                 return store._quality_record_run(agent, plan, tuple(observations),
                                                  execution_id=uuid.uuid4().hex, task_id=task_id,
                                                  branch=branch,
-                                                 sandbox={"policy_sha256": policy["sha256"],
-                                                          "crap_accepted_review": policy["crap_accepted"],
-                                                          "limits": limits, "network": "loopback_only"})
+                                                 sandbox=sandbox_evidence(policy, limits))
         finally:
             os.close(lock)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

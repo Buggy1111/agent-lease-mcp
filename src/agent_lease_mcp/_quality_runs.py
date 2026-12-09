@@ -33,11 +33,18 @@ class MetricObservation:
     crap_unknown: int = 0
     crap_review: int = 0
     crap_max_milli: int | None = None
+    sast_known: int = 0
+    sast_unknown: int = 0
+    sast_review: int = 0
+    sast_scanned: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.sast_scanned) is not bool:
+            raise ValueError("Invalid scan flag")
         if self.format not in {"coverage.py", "istanbul"}:
             raise ValueError("Unsupported metric format")
-        for value in (self.covered, self.total, self.crap_known, self.crap_unknown, self.crap_review):
+        for value in (self.covered, self.total, self.crap_known, self.crap_unknown, self.crap_review,
+                      self.sast_known, self.sast_unknown, self.sast_review):
             if type(value) is not int or not 0 <= value <= 1_000_000_000:
                 raise ValueError("Invalid metric count")
         if not 0 <= self.covered <= self.total or self.total == 0 or self.crap_review > self.crap_known:
@@ -101,6 +108,28 @@ def _command_result(observation: CommandObservation) -> tuple[Status, str]:
             return status, "Validated line coverage report; below 80% requests review, never security failure."
         return Status.REVIEW, "Coverage command succeeded; a validated numeric metric is not imported."
     return Status.PASS, "Configured command exited successfully."
+
+
+def _sast(evidence: dict) -> tuple[int | None, int] | None:
+    """Bandit counts from the trusted coverage observation.
+
+    None = scanning not expected (older runs, policy without the key, non-Python).
+    (None, accepted) = expected but incomplete: fail closed to REVIEW, never a clean scan.
+    """
+    # shortcut: accepted debt is a COUNT, like CRAP; swapping a fixed finding for a new one
+    # stays PASS. Upgrade: compare per-finding fingerprints against the policy_base run.
+    sandbox = evidence.get("sandbox") or {}
+    if "sast_accepted_review" not in sandbox:  # operator policy, not project language (review #107)
+        return None
+    accepted = sandbox["sast_accepted_review"]
+    accepted = accepted if type(accepted) is int and 0 <= accepted <= 10000 else 0
+    for o in evidence.get("observations", []):
+        metrics = o.get("metrics") or {}
+        if (o.get("check") == "coverage" and o.get("exit_code") == 0 and metrics.get("sast_scanned") is True
+                and not metrics.get("sast_unknown")
+                and not (o.get("interrupted") or o.get("timed_out") or o.get("output_limited"))):
+            return metrics.get("sast_review", 0), accepted
+    return None, accepted
 
 
 class QualityRunsMixin:
@@ -270,6 +299,16 @@ class QualityRunsMixin:
                                   if approved else "Independent B6 review is pending or not approved.")
                 if security_failed:
                     item["detail"] = "Broker diff scan or independent B6 security review rejected this commit."
+                sast = _sast(evidence)
+                if sast is not None:
+                    review_count, accepted = sast
+                    item["value"] = (f"Bandit {review_count} findings, {accepted} accepted" if review_count is not None
+                                     else "Bandit scan incomplete")
+                    if item["status"] == Status.PASS.value and (review_count is None or review_count > accepted):
+                        item["status"] = Status.REVIEW.value
+                        item["detail"] = ("Static security scan did not complete; a clean result is not assumed."
+                                          if review_count is None else
+                                          "Static security scan found more findings than the operator accepted.")
             public_checks[name] = item
             checks.append(Check(name, Status(item["status"]), item["required"], item["detail"]))
         policy_approval = con.execute("SELECT approved_by,approved_at FROM quality_policy_approvals WHERE run_id=?",

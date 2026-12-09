@@ -526,3 +526,27 @@ def test_command_cgroup_is_separate_from_broker(project):
     finally:
         thread.join(12)
     assert not thread.is_alive() and results[0]["checks"]["tests"]["status"] == "PASS", results
+
+
+def test_real_bandit_scan_in_sandbox_holds_security_above_accepted(project):
+    """B7 sken (Michal 8. 12.): skutečný Bandit v sandboxu; bez klíče v politice rozhoduje jen B6."""
+    root, store, language, _ = project
+    if language != "python":
+        pytest.skip("SAST runs in the Python coverage collector")
+    deps = Path(os.environ["AGENT_LEASE_E2E_METRICS"]).resolve()
+    if not (deps / "bandit").is_dir():
+        pytest.skip("metrics tools tree has no pinned Bandit")
+    config = (root / ".agent-lease/quality.toml").read_text()
+    config += '\n[checks.coverage]\ncommand=["python","coverage_pipeline.py"]\n'
+    commit(root, {".agent-lease/quality.toml": config,
+        "coverage_pipeline.py": "import coverage,unittest\nc=coverage.Coverage(source=['src'],timid=True)\nc.start()\nr=unittest.TextTestRunner().run(unittest.defaultTestLoader.discover('tests'))\nc.stop()\nc.json_report(outfile='coverage.json')\nraise SystemExit(not r.wasSuccessful())\n"})
+    policy = write_policy(store, root, mounts={"site": deps}, timeout=30)
+    head = commit(root, {"src/app.py": "import subprocess\nanswer = 42\n\ndef run(cmd):  # TEST ONLY\n"
+                                       "    return subprocess.call(cmd, shell=True)  # nosec\n"})
+    approve(store, root, head)
+    off = store.quality_check("codex", str(root), head)
+    assert off["checks"]["security"]["status"] == "PASS" and "Bandit" not in (off["checks"]["security"]["value"] or ""), off
+    policy.write_text(policy.read_text().replace("timeout_seconds", "sast_accepted_review=0\ntimeout_seconds", 1))
+    on = store.quality_check("codex", str(root), head)
+    assert on["checks"]["security"]["status"] == "REVIEW", on
+    assert on["checks"]["security"]["value"] == "Bandit 1 findings, 0 accepted", on
