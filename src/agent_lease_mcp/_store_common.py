@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import sqlite3
 
@@ -30,6 +31,13 @@ _FROM_MSG = ("FROM messages m LEFT JOIN deliveries d "
              # C1a: člověk musí vidět přesný rozsah opravy, kterou schvaluje (Nox, #13)
              "LEFT JOIN fix_tasks f ON f.message_id=m.id")
 _JOIN_RECEIPTS = "LEFT JOIN receipts r ON r.message_id=m.id AND r.recipient=m.recipient"
+
+def _same_token(given: str | None, stored: str | None) -> bool:
+    """Constant-time lease-token check; an empty or missing token never matches."""
+    if not given or not stored:
+        return False
+    return hmac.compare_digest(given.encode(), stored.encode())
+
 
 def _check_agent(agent: str) -> None:
     if not valid_agent_name(agent) and not agent.startswith(("untrusted-", "unconfigured-")):

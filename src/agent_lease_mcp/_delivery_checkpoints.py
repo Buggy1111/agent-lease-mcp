@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
+from ._store_common import _same_token
 from .hygiene import check_short, check_text, redact
 from .states import (
     CHECKPOINT_HOLD,
@@ -65,11 +66,11 @@ class DeliveryCheckpointsMixin:
             con.execute("BEGIN IMMEDIATE")
             now = time.time()  # až po zámku (Nox #545/6)
             row = con.execute(
-                "SELECT attempts FROM deliveries WHERE message_id=? AND recipient=? "
-                "AND lease_token=? AND state='started' AND lease_until>?",
-                (message_id, recipient, lease_token, now),
+                "SELECT attempts, lease_token FROM deliveries WHERE message_id=? AND recipient=? "
+                "AND state='started' AND lease_until>?",
+                (message_id, recipient, now),
             ).fetchone()
-            if not row:
+            if not row or not _same_token(lease_token, row["lease_token"]):
                 return False
             con.execute(
                 "INSERT INTO checkpoints(message_id, recipient, attempt, step_done, next_step, "

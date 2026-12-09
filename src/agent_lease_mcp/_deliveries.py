@@ -20,6 +20,7 @@ from ._delivery_checkpoints import DeliveryCheckpointsMixin
 from ._delivery_quarantine import DeliveryQuarantineMixin
 from ._store_common import (
     _check_agent,
+    _same_token,
 )
 from .config import (
     MAX_TASK_LEASE_SECONDS,
@@ -394,7 +395,7 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
             if state_value == "started" and con.execute(
                     "SELECT 1 FROM control WHERE key='mode' AND value='basic'").fetchone():
                 return False
-            if not lease_token or row["lease_token"] != lease_token:
+            if not _same_token(lease_token, row["lease_token"]):
                 return False
             # C3b: strop dosažený mezi převzetím a startem – nespouštět (review #15, Nox).
             # Lease propadne a lease_next pak úkol podrží stejným pravidlem.
@@ -469,7 +470,7 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
             if row["state"] == state_value and row["lease_token"] is None:
                 return bool(lease_token and self._same_completion(row, hashes))
             if (row["state"] not in ACK_TRANSITIONS or not lease_token
-                    or row["lease_token"] != lease_token
+                    or not _same_token(lease_token, row["lease_token"])
                     or (row["lease_until"] is not None and row["lease_until"] <= now)
                     or state_value not in ACK_TRANSITIONS[row["state"]]):
                 return False
@@ -581,11 +582,11 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
             return False
         with self._connect() as con:
             row = con.execute(
-                f"SELECT 1 FROM deliveries WHERE message_id=? AND recipient=? AND lease_token=? "
+                f"SELECT lease_token FROM deliveries WHERE message_id=? AND recipient=? "
                 f"AND state IN {sql_in(HELD)} AND lease_until>?",
-                (message_id, recipient, lease_token, time.time()),
+                (message_id, recipient, time.time()),
             ).fetchone()
-        return row is not None
+        return row is not None and _same_token(lease_token, row["lease_token"])
 
     def defer(self, message_id: int, recipient: str, lease_token: str, not_before: float,
               notice: str, *, error: str = "") -> bool:
@@ -604,7 +605,7 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
                 "FROM deliveries d JOIN messages m ON m.id=d.message_id "
                 "WHERE d.message_id=? AND d.recipient=?", (message_id, recipient),
             ).fetchone()
-            if (not row or row["state"] not in HELD or row["lease_token"] != lease_token
+            if (not row or row["state"] not in HELD or not _same_token(lease_token, row["lease_token"])
                     or row["lease_until"] is None or row["lease_until"] <= now):
                 return False
             con.execute(
@@ -698,15 +699,19 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
         """Heartbeat dlouhé práce: bez něj by běžící task po vypršení lease skončil v needs_review."""
         with self._connect() as con:
             con.execute("BEGIN IMMEDIATE")
+            row = con.execute("SELECT lease_token FROM deliveries WHERE message_id=? AND recipient=?",
+                              (message_id, recipient)).fetchone()
+            if not row or not _same_token(lease_token, row["lease_token"]):
+                return False
+            # Token checked above under the write lock; it cannot change before this UPDATE.
             cur = con.execute(
                 "UPDATE deliveries SET lease_until=?, updated_at=? WHERE message_id=? "
-                f"AND recipient=? AND lease_token=? AND state IN {sql_in(HELD)} "
+                f"AND recipient=? AND state IN {sql_in(HELD)} "
                 "AND lease_until>? "  # prošlý lease nejde oživit (audit #535 bod 2b)
                 # při nouzovém zastavení se lease neprodlouží → worker zastaví (#550/1)
                 "AND NOT EXISTS (SELECT 1 FROM control WHERE key='paused' AND value='1')",
                 (time.time() + max(1, min(int(lease_seconds), MAX_TASK_LEASE_SECONDS)),
-                 time.time(), message_id, recipient,
-                 lease_token, time.time()),
+                 time.time(), message_id, recipient, time.time()),
             )
         return bool(cur.rowcount)
 
