@@ -1,23 +1,25 @@
 # Agent Lease MCP – TODO
 
-**Aktuální přehled: 8. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
-Reviews #97–#105 schválená (Ada), sloučená v main a nasazená jako `runtime-f8489e5` ([záznam](docs/test-results/2026-12-08-deploy-f8489e5.md)).
+**Aktuální přehled: 9. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
+Reviews #97–#105 schválená (Ada), nasazená 8. 12. jako `runtime-f8489e5` ([záznam](docs/test-results/2026-12-08-deploy-f8489e5.md)).
+9. 12.: automatický bezpečnostní sken Bandit v B7 (review #107, schválil Nox) nasazen jako `runtime-4c0e7e7` a zapnut
+v politice s přijatým dluhem 68 ([záznam](docs/test-results/2026-12-09-deploy-4c0e7e7-sast.md), [návod](docs/QUALITY_GATE_SECURITY_SCAN.md)).
 
 ## Co teď skutečně zbývá
 
 | Oblast | Co už máme | Další krok / kdo |
 |---|---|---|
 | Jádro, opravy, limity, review | Broker, nájmy, cgroup dohled, checkpointy, B3/B4/B6, C a rozpočty implementované a nasazené. Staré reviews #15/#16/#19 jsou uzavřené, oprava `056f5b9` je v main. | Neimplementovat znovu; další chyba až podle konkrétního důkazu. |
-| B7 a GitHub | Automatická lokální brána pro Agent Lease, Python/TS, coverage a Python CRAP. `main` má čtyři required checks pro neadministrátory. | Zůstává ostrá společná akceptace modelů, neznámá příčina run 77 a integrace dalších repozitářů. |
+| B7 a GitHub | Automatická lokální brána pro Agent Lease, Python/TS, coverage, Python CRAP a od 9. 12. bezpečnostní sken Bandit (nad přijatým dluhem REVIEW). `main` má čtyři required checks pro neadministrátory. | Zůstává ostrá společná akceptace modelů, neznámá příčina run 77 a integrace dalších repozitářů. |
 | Koordinátor a dlouhé testy | Syntetický 24h chaos PASS; periodický broker+B7 Python/TS: čtyři cykly, osm SIGKILL, PASS. | Reviews #97–101 schválená 8. 12.; raw DB/efekty 24h testu v /tmp již chybí, viz mez důkazů v záznamu. Skutečné modely a delší společný náhodný chaos stále nedoložené. V provozu chybí `coordinator.toml`; živé plány vyžadují zvláštní schválení. |
 | Karanténa ve webu | Lokálně hotový filtr Zadržené, starší zprávy, čitelné vysvětlení a lidské uvolnění chatu pro adresáta. [Ověření](docs/test-results/2026-12-06-web-quarantine.md). Review #102, nasazeno 8. 12. | Hotovo; doladění UX webu příští týden (Michal). |
 | „Pokračuj“ z webu | Lokálně opraveno: holé pokračuj se posílá jako zpráva, nikoli nový izolovaný úkol bez kontextu. [Ověření](docs/test-results/2026-12-06-web-continuation.md). Review #102, nasazeno 8. 12. | Hotovo. |
-| Retence a databáze | Lokálně opravena příčina osiřelých priorit/cest; fix/research evidence se zachovává. Oprava 57 FK ověřena na soukromé kopii bez změny zpráv či doručenek. [Ověření](docs/test-results/2026-12-06-retention-integrity.md). | Kód nasazen 8. 12. Provozních 57 osiřelých indexů zůstává; jejich úklid až po zvláštním schválení. Archivace hotových workflow je odložená. |
+| Retence a databáze | Lokálně opravena příčina osiřelých priorit/cest; fix/research evidence se zachovává. Oprava 57 FK ověřena na soukromé kopii bez změny zpráv či doručenek. [Ověření](docs/test-results/2026-12-06-retention-integrity.md). | Kód nasazen 8. 12. Provozní osiřelé indexy (62) uklizeny 8. 12. se zálohou (Michalův souhlas); 9. 12. Nox ověřil 0 porušení FK. Archivace hotových workflow je odložená. |
 | Kandidát nasazení | Offline wheel/sdist ze zdroje `f8489e5`, shoda 87 souborů, MCP/HTTP/broker smoke a návratová kompatibilita PASS. [Manifest a postup](docs/test-results/2026-12-06-deploy-preflight.md). | Hotovo: review #102/#103 schválena, 8. 12. nasazeno (Ada, Michalův souhlas). |
 | Windows/WSL | Skutečný restart WSL PASS 6. 11.; lokálně opraven launcher pro všech pět služeb a native exit kódy, [návod a meze](deploy/windows/README.md). | Funkční testy skriptu nyní blokuje RemoteSigned pro WSL cestu; neobcházet. Review #104 schváleno. Instalace launcheru a plný Windows/logon test zbývají (Michal). |
 | Budoucí rozšíření | D12/D13 a katalog mají omezené piloty. Ponytail/Graphify posudky hotové. | Plné A/B měření, další jazyky/projekty, CLI-Anything, nové skills a desktop jsou odložené; piloty či instalace vyžadují zvláštní schválení. Právní původ příspěvků potvrzuje vlastník. |
 
-Provoz 8. 12.: `runtime-f8489e5` (dříve `runtime-c9106cb`, všech 70 Python souborů shodných s main,
+Provoz 9. 12.: `runtime-4c0e7e7` (8. 12. `runtime-f8489e5`, dříve `runtime-c9106cb`, všech 70 Python souborů shodných s main,
 SQLite 3.53.1, integrity_check=ok). Neplatné FK nejsou vydávány za čistou databázi.
 [Přesný stav a meze kontroly](docs/test-results/2026-12-06-todo-status.md).
 

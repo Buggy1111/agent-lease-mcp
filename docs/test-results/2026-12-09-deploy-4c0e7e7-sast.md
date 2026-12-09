@@ -1,0 +1,44 @@
+# Nasazení `runtime-4c0e7e7` a zapnutí bezpečnostního skenu B7 – 9. 12. 2026 (Ada)
+
+Michal 8. 12. schválil automatický bezpečnostní sken v Agent Lease („ano“) a 9. 12. napsal
+„nasadit dodělat vše“. Review #107 (Ada → Nox) schválené s `security: pass` na `98d1611`
+po dvou kolech oprav (cache stevedore, chyby pravidel, opt-in klíč, smíšená repa, blacklisty, `.pyw`).
+Sloučeno v main `4c0e7e7`; `src/` je shodné s `98d1611`. Návod: [QUALITY_GATE_SECURITY_SCAN.md](../QUALITY_GATE_SECURITY_SCAN.md).
+
+## Postup
+
+1. Wheel `agent_lease_mcp-0.2.0-py3-none-any.whl` ze `4c0e7e7`, SHA-256
+   `d97bb9d83fa91c02539eabf68221ef6c59fcdf9d254b69e399b75f7913039da5`.
+2. `runtime-4c0e7e7`: Python zkopírovaný z `runtime-f8489e5`, nové venv, závislosti podle
+   `pip freeze` předchozího runtime (po instalaci shodné), wheel `--no-deps`, `pip check` OK.
+   Všechny soubory balíčku shodné s `git show 4c0e7e7:src/...`.
+3. Stdio interop proti novému runtime s izolovanou DB: 22 nástrojů, `room` OK.
+4. Před přepnutím: 0 běžících B7 požadavků, 0 leased/started doručení (čekalo se na doběhnutí
+   automatického běhu 83).
+5. Zastavení pěti služeb, atomické přepnutí `current`, start brokeru a pak ostatních.
+6. Operátorská politika `~/.agent-lease/quality-runner.toml` (záloha v adresáři zálohy):
+   - `mounts.site` → `quality-tools-20261208/site` (20261203 + Bandit 1.9.4 + stevedore 5.10.0,
+     jen pro čtení), `tree_sha256 = e4f09a34…a250`;
+   - `sast_accepted_review = 68` (nálezy MEDIUM+ v main `4c0e7e7`, 164 souborů);
+   - `policy_bases` beze změny.
+
+## Ověření po nasazení
+
+- broker, `bridge@codex`, `bridge@claude-code`, `codex-wake`, web: active, `/proc/PID/exe` z `runtime-4c0e7e7`.
+- `load_policy` s ověřením pinů: OK (`sast_accepted=68`, `crap_accepted=45`).
+- Ostrý B7 běh 84 (požadavek 79) na `4c0e7e7`:
+  - tests/lint/build: PASS; coverage 82,57 %: PASS; CRAP: report only, 45 accepted;
+  - **Security: `Bandit 68 findings, 68 accepted`**, sandbox: 164 souborů, 0 neznámých, `sast_scanned=true`;
+  - celkově REVIEW jen proto, že slučovací commit nemá vlastní B6 review (očekávané). Bandit nad dluhem REVIEW nezpůsobil.
+- Automatický běh 83 na `98d1611` (ještě starý runtime) skončil FAIL testů; stejné testy prošly
+  v běhu 82 (`e29bb68`) i v běhu 84 a celá sada lokálně 1350 PASS. Běžel souběžně s lokální plnou sadou
+  a E2E, tedy pod zátěží; raw výstup se neukládá, příčina se nevydává za prokázanou.
+
+## Návrat
+
+Záloha unit, drop-inů, předchozího `current` a politiky:
+`~/.local/share/agent-lease/deploy-backup-20261209-0518-ada-4c0e7e7/`. `runtime-f8489e5` zůstává.
+Postup: zastavit nové starty a ověřit, že nic neběží; vrátit `current` na `runtime-f8489e5` a politiku
+ze zálohy (starý runtime klíč `sast_accepted_review` neumí); restartovat všech pět služeb.
+
+Běžící relace Claude Code a Codexu mají MCP server ze starého runtime, dokud se znovu nepřipojí.
