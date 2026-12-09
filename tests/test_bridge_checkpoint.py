@@ -101,7 +101,7 @@ def test_reader_never_blocks_follows_or_overreads(tmp_path, monkeypatch):
     os.mkfifo(fifo)
     started = time.monotonic()
     assert bridge_scope.read_handoff(fifo, [None]) is None
-    assert time.monotonic() - started < 3   # 0,8 s timeout FIFO + rezerva pro 0,75 CPU v B7; jinak by visel
+    assert time.monotonic() - started < 3   # O_NONBLOCK: vrací hned; rezerva pro 0,75 CPU v B7, jinak by visel
     fifo.unlink()
     target = tmp_path / "real.json"
     target.write_text('{"step_done": "TEST ONLY"}')
