@@ -10,6 +10,7 @@ import ast
 import ctypes
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -161,17 +162,20 @@ def sast_metric(source: Path) -> dict:
     too, and oversized, symlinked or unparseable files count as unknown (REVIEW, not clean).
     """
     sys.path.insert(0, str(TOOLS_SITE))  # operator-pinned read-only tools, never /work
-    import tempfile
-
     from stevedore import _cache
-    # Review #107: stevedore trusts an entry-point cache under the project-writable HOME.
-    # Use a fresh private cache before Bandit's plugin manager is built at import time.
-    # Module-level helpers are bound methods of the import-time cache, so rebind them too.
-    _cache._c = private = _cache.Cache(cache_dir=tempfile.mkdtemp(prefix="sast-ep-"))
+    # Review #107: stevedore trusts an on-disk entry-point cache the project could write
+    # (shared HOME, or a temp dir it could race). Keep it in memory only, built from the
+    # pinned sys.path, before Bandit's managers are built at import time. Module-level
+    # helpers are bound methods of the import-time cache, so rebind them too.
+    _cache._c = private = _cache.Cache(cache_dir=os.devnull)
+    private._get_data_for_path = lambda path: _cache._build_cacheable_data()
     _cache.get_group_all, _cache.get_group_named = private.get_group_all, private.get_group_named
     _cache.get_single = private.get_single
     from bandit.core import config, extension_loader, manager, tester  # ImportError -> unknown
-    if _bandit_plugins(extension_loader.MANAGER) != _pinned_plugins(TOOLS_SITE):
+    for group in ("bandit.plugins", "bandit.blacklists"):
+        if {(ep.name, ep.value) for ep in _cache.get_group_all(group)} != _pinned_entry_points(TOOLS_SITE, group):
+            raise RuntimeError("Bandit rule set differs from the pinned distribution")
+    if _bandit_plugins(extension_loader.MANAGER) != _pinned_entry_points(TOOLS_SITE, "bandit.plugins"):
         raise RuntimeError("Bandit rule set differs from the pinned distribution")
     candidates = sorted(source.rglob("*.py"))
     files = [str(p) for p in candidates if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2]
@@ -198,14 +202,14 @@ def _bandit_plugins(loader) -> set[tuple[str, str]]:
     return {(p.name, p.entry_point.value) for p in loader.plugins}
 
 
-def _pinned_plugins(site: Path) -> set[tuple[str, str]]:
+def _pinned_entry_points(site: Path, group: str) -> set[tuple[str, str]]:
     """The rule set declared by the pinned, read-only Bandit distribution itself."""
     import configparser
     [dist] = site.glob("bandit-*.dist-info")
     parser = configparser.ConfigParser(delimiters=("=",), interpolation=None)
     parser.optionxform = str
     parser.read(dist / "entry_points.txt")
-    return {(name, value.strip()) for name, value in parser["bandit.plugins"].items()}
+    return {(name, value.strip()) for name, value in parser[group].items()}
 
 
 def _with_sast(metric: dict, source: Path) -> dict:
@@ -258,7 +262,18 @@ def main() -> int:
                 code = child.returncode = os.waitstatus_to_exitcode(status)
                 break
         metric = {}
-        if code == 0 and check == "coverage":
+        if code == 0 and check == "coverage" and os.getpid() == 1:
+            # Trusted analysis must not share the namespace with leftover project processes.
+            # As namespace PID 1, kill(-1) reaches every other process here but not us.
+            try:
+                os.kill(-1, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            while True:
+                try:
+                    os.waitpid(-1, 0)
+                except ChildProcessError:
+                    break
             try:
                 metric = collect(Path("/work"), Path("/snapshot"))
             except Exception:  # noqa: BLE001 -- bad metrics cannot turn command success into a fake metric
