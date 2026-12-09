@@ -36,8 +36,11 @@ class MetricObservation:
     sast_known: int = 0
     sast_unknown: int = 0
     sast_review: int = 0
+    sast_scanned: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.sast_scanned) is not bool:
+            raise ValueError("Invalid scan flag")
         if self.format not in {"coverage.py", "istanbul"}:
             raise ValueError("Unsupported metric format")
         for value in (self.covered, self.total, self.crap_known, self.crap_unknown, self.crap_review,
@@ -116,13 +119,13 @@ def _sast(evidence: dict) -> tuple[int | None, int] | None:
     # shortcut: accepted debt is a COUNT, like CRAP; swapping a fixed finding for a new one
     # stays PASS. Upgrade: compare per-finding fingerprints against the policy_base run.
     sandbox = evidence.get("sandbox") or {}
-    if "sast_accepted_review" not in sandbox or evidence.get("language") != "python":
+    if "sast_accepted_review" not in sandbox:  # operator policy, not project language (review #107)
         return None
     accepted = sandbox["sast_accepted_review"]
     accepted = accepted if type(accepted) is int and 0 <= accepted <= 10000 else 0
     for o in evidence.get("observations", []):
         metrics = o.get("metrics") or {}
-        if (o.get("check") == "coverage" and o.get("exit_code") == 0 and metrics.get("sast_known")
+        if (o.get("check") == "coverage" and o.get("exit_code") == 0 and metrics.get("sast_scanned") is True
                 and not metrics.get("sast_unknown")
                 and not (o.get("interrupted") or o.get("timed_out") or o.get("output_limited"))):
             return metrics.get("sast_review", 0), accepted

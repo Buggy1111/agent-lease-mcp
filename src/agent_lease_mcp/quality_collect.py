@@ -151,25 +151,69 @@ def crap_metric(report: dict, source: Path) -> dict:
             "crap_max_milli": maximum if known else None}
 
 
+TOOLS_SITE = Path("/tools/site")
+
+
 def sast_metric(source: Path) -> dict:
     """Operator-pinned Bandit over ALL Python of the snapshot; counts only, no paths or text.
 
     Nothing the project controls narrows the scope: `# nosec` is ignored, tests are scanned
     too, and oversized, symlinked or unparseable files count as unknown (REVIEW, not clean).
     """
-    sys.path.insert(0, "/tools/site")  # operator-pinned read-only tools, never /work
-    from bandit.core import config, manager  # ImportError -> caller records unknown
+    sys.path.insert(0, str(TOOLS_SITE))  # operator-pinned read-only tools, never /work
+    import tempfile
+
+    from stevedore import _cache
+    # Review #107: stevedore trusts an entry-point cache under the project-writable HOME.
+    # Use a fresh private cache before Bandit's plugin manager is built at import time.
+    # Module-level helpers are bound methods of the import-time cache, so rebind them too.
+    _cache._c = private = _cache.Cache(cache_dir=tempfile.mkdtemp(prefix="sast-ep-"))
+    _cache.get_group_all, _cache.get_group_named = private.get_group_all, private.get_group_named
+    _cache.get_single = private.get_single
+    from bandit.core import config, extension_loader, manager, tester  # ImportError -> unknown
+    if _bandit_plugins(extension_loader.MANAGER) != _pinned_plugins(TOOLS_SITE):
+        raise RuntimeError("Bandit rule set differs from the pinned distribution")
     candidates = sorted(source.rglob("*.py"))
     files = [str(p) for p in candidates if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2]
     unknown = len(candidates) - len(files)
     if len(files) > 10000:
         return {"sast_known": 0, "sast_unknown": 1, "sast_review": 0}
-    bandit = manager.BanditManager(config.BanditConfig(), "file", quiet=True, ignore_nosec=True)
-    bandit.discover_files(files, recursive=False)
-    bandit.run_tests()
+    rule_errors = []
+    original = tester.BanditTester.report_error
+    # Bandit only logs a crashing rule and goes on; a crashed rule is an incomplete scan.
+    tester.BanditTester.report_error = staticmethod(lambda *args: rule_errors.append(1))
+    try:
+        bandit = manager.BanditManager(config.BanditConfig(), "file", quiet=True, ignore_nosec=True)
+        bandit.discover_files(files, recursive=False)
+        bandit.run_tests()
+    finally:
+        tester.BanditTester.report_error = original
     skipped = len(bandit.skipped)
-    return {"sast_known": len(files) - skipped, "sast_unknown": unknown + skipped,
+    return {"sast_scanned": True, "sast_known": len(files) - skipped,
+            "sast_unknown": unknown + skipped + len(rule_errors),
             "sast_review": len(bandit.get_issue_list(sev_level="MEDIUM", conf_level="MEDIUM"))}
+
+
+def _bandit_plugins(loader) -> set[tuple[str, str]]:
+    return {(p.name, p.entry_point.value) for p in loader.plugins}
+
+
+def _pinned_plugins(site: Path) -> set[tuple[str, str]]:
+    """The rule set declared by the pinned, read-only Bandit distribution itself."""
+    import configparser
+    [dist] = site.glob("bandit-*.dist-info")
+    parser = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+    parser.optionxform = str
+    parser.read(dist / "entry_points.txt")
+    return {(name, value.strip()) for name, value in parser["bandit.plugins"].items()}
+
+
+def _with_sast(metric: dict, source: Path) -> dict:
+    try:
+        metric.update(sast_metric(source))
+    except Exception:  # noqa: BLE001 -- a broken scan is N/A, never a clean result
+        metric.update(sast_scanned=False, sast_known=0, sast_unknown=1, sast_review=0)
+    return metric
 
 
 def collect(work: Path, source: Path) -> dict:
@@ -181,13 +225,10 @@ def collect(work: Path, source: Path) -> dict:
                 metric.update(crap_metric(report, source))
             except Exception:  # noqa: BLE001 -- optional analysis failure is N/A, never PASS
                 metric.update(crap_known=0, crap_unknown=1, crap_review=0, crap_max_milli=None)
-            try:
-                metric.update(sast_metric(source))
-            except Exception:  # noqa: BLE001 -- a broken scan is N/A, never a clean result
-                metric.update(sast_known=0, sast_unknown=1, sast_review=0)
-            return metric
+            return _with_sast(metric, source)
         report = read_report(work, ("coverage", "coverage-summary.json"))
-        return line_metric(report, "istanbul") if report is not None else {}
+        # Mixed repositories: Python in a JS-configured project is scanned too (review #107).
+        return _with_sast(line_metric(report, "istanbul"), source) if report is not None else {}
     except (ValueError, TypeError, KeyError, RecursionError):
         return {}
 

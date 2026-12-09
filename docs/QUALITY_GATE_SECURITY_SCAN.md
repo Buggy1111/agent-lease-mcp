@@ -13,15 +13,20 @@ nepustí commit bez posouzení.
 - Ven jdou jen počty: kolik souborů se prohlédlo, kolik se nedalo zpracovat a kolik nálezů
   má závažnost i jistotu aspoň MEDIUM. Žádné cesty, názvy ani text kódu.
 - `# nosec` se ignoruje, projekt si vlastní nálezy umlčet nemůže.
-- Soubor větší než 1 MiB, symlink nebo soubor, který Bandit nezpracuje, se počítá jako
-  neznámý. Neúplný sken = REVIEW („Bandit scan incomplete“), nikdy čistý výsledek.
+- Soubor větší než 1 MiB, symlink, soubor, který Bandit nezpracuje, nebo pravidlo, které při
+  skenu spadne, se počítá jako neznámé. Neúplný sken = REVIEW („Bandit scan incomplete“), nikdy čistý výsledek.
 - Kontrola **Security** zůstává PASS jen tehdy, když je nezávislé B6 review schválené
   **a** počet nálezů nepřekročí `sast_accepted_review` z operátorské politiky
   `~/.agent-lease/quality-runner.toml`. Jinak REVIEW. Zamítnuté review zůstává FAIL.
 - Hodnota u kontroly ukazuje např. `Bandit 56 findings, 56 accepted`.
-- Když operátor sken zapnul (`sast_accepted_review` v politice) a výsledek chybí, Bandit selže
-  nebo něco nezpracoval, Security je REVIEW (fail-closed). Bez klíče v politice a u starších
-  běhů nebo jiných jazyků než Python rozhoduje jen B6.
+- Bandit nesmí věřit cache entry pointů ve sdíleném HOME (projekt ji může zapsat): sběrač
+  použije čerstvou soukromou cache a sadu pravidel porovná s `entry_points.txt` připnuté
+  distribuce. Jiná sada = neúplný sken.
+- Python se skenuje i v projektu nastaveném na JavaScript (smíšené repo); rozhoduje
+  operátorská politika, ne jazyk z projektové konfigurace.
+- Když operátor sken zapnul (`sast_accepted_review` v politice, i explicitní 0) a výsledek chybí, Bandit selže
+  nebo něco nezpracoval, Security je REVIEW (fail-closed). Bez klíče v politice (nezapisuje se
+  ani do evidence běhu) a u starších běhů rozhoduje jen B6.
 
 ## Mez (shortcut)
 
