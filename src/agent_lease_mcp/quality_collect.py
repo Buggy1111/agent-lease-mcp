@@ -175,9 +175,13 @@ def sast_metric(source: Path) -> dict:
     for group in ("bandit.plugins", "bandit.blacklists"):
         if {(ep.name, ep.value) for ep in _cache.get_group_all(group)} != _pinned_entry_points(TOOLS_SITE, group):
             raise RuntimeError("Bandit rule set differs from the pinned distribution")
-    if _bandit_plugins(extension_loader.MANAGER) != _pinned_entry_points(TOOLS_SITE, "bandit.plugins"):
-        raise RuntimeError("Bandit rule set differs from the pinned distribution")
-    candidates = sorted(source.rglob("*.py"))
+    # stevedore logs and drops an entry point that fails to load: compare what actually loaded.
+    loaded = {"bandit.plugins": extension_loader.MANAGER.plugins,
+              "bandit.blacklists": list(extension_loader.MANAGER.blacklists_mgr)}
+    for group, extensions in loaded.items():
+        if _loaded(extensions) != _pinned_entry_points(TOOLS_SITE, group):
+            raise RuntimeError("Bandit rule set differs from the pinned distribution")
+    candidates = sorted(p for suffix in ("*.py", "*.pyw") for p in source.rglob(suffix))  # Bandit defaults
     files = [str(p) for p in candidates if p.is_file() and not p.is_symlink() and p.stat().st_size <= 1024**2]
     unknown = len(candidates) - len(files)
     if len(files) > 10000:
@@ -198,8 +202,8 @@ def sast_metric(source: Path) -> dict:
             "sast_review": len(bandit.get_issue_list(sev_level="MEDIUM", conf_level="MEDIUM"))}
 
 
-def _bandit_plugins(loader) -> set[tuple[str, str]]:
-    return {(p.name, p.entry_point.value) for p in loader.plugins}
+def _loaded(extensions) -> set[tuple[str, str]]:
+    return {(e.name, e.entry_point.value) for e in extensions}
 
 
 def _pinned_entry_points(site: Path, group: str) -> set[tuple[str, str]]:

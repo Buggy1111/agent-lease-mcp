@@ -7,7 +7,7 @@ nepustí commit bez posouzení.
 ## Jak to funguje
 
 - Ve stejném kroku jako pokrytí a CRAP spustí sběrač v sandboxu připnutý Bandit
-  (`quality-tools-20261208/site`, Bandit 1.9.4, stevedore 5.10.0) nad **všemi** Python soubory
+  (`quality-tools-20261208/site`, Bandit 1.9.4, stevedore 5.10.0) nad **všemi** Python soubory (`*.py`, `*.pyw`)
   neměnného snapshotu včetně testů, aby se rizikový kód nedal schovat do `test_*.py`.
   Bez sítě, bez modelu, zdarma.
 - Ven jdou jen počty: kolik souborů se prohlédlo, kolik se nedalo zpracovat a kolik nálezů
@@ -21,7 +21,7 @@ nepustí commit bez posouzení.
 - Hodnota u kontroly ukazuje např. `Bandit 56 findings, 56 accepted`.
 - Bandit nesmí věřit cache entry pointů ve sdíleném HOME (projekt ji může zapsat): sběrač
   použije čerstvou soukromou cache a sadu pravidel porovná s `entry_points.txt` připnuté
-  distribuce. Jiná sada = neúplný sken.
+  distribuce. Porovnávají se deklarace i skutečně načtená pravidla a blacklisty; jiná sada = neúplný sken.
 - Python se skenuje i v projektu nastaveném na JavaScript (smíšené repo); rozhoduje
   operátorská politika, ne jazyk z projektové konfigurace.
 - Když operátor sken zapnul (`sast_accepted_review` v politice, i explicitní 0) a výsledek chybí, Bandit selže

@@ -42,8 +42,9 @@ def test_bandit_counts_project_findings_and_ignores_nosec(tmp_path, pinned):
     (tmp_path / "src" / "clean.py").write_text("answer = 42\n")
     (tmp_path / "src" / "huge.py").write_text("#" * (1024**2 + 1))
     (tmp_path / "src" / "broken.py").write_text("def (:\n")
+    (tmp_path / "src" / "gui.pyw").write_text(RISKY)  # Bandit scans .pyw by default
     metric = quality_collect.sast_metric(tmp_path)
-    assert metric == {"sast_scanned": True, "sast_known": 3, "sast_unknown": 2, "sast_review": 2}
+    assert metric == {"sast_scanned": True, "sast_known": 4, "sast_unknown": 2, "sast_review": 3}
 
 
 @needs_bandit
@@ -70,6 +71,17 @@ def test_entry_point_cache_under_project_home_is_never_used(tmp_path):
 def test_rule_set_differing_from_pinned_distribution_is_unknown(tmp_path, pinned, monkeypatch):
     from bandit.core import extension_loader
     monkeypatch.setattr(extension_loader.MANAGER, "plugins", extension_loader.MANAGER.plugins[1:])
+    (tmp_path / "app.py").write_text(RISKY)
+    with pytest.raises(RuntimeError):
+        quality_collect.sast_metric(tmp_path)
+
+
+@needs_bandit
+def test_blacklist_that_failed_to_load_is_unknown(tmp_path, pinned, monkeypatch):
+    """Review #107: stevedore drops a blacklist that fails to load; declared is not loaded."""
+    from bandit.core import extension_loader
+    monkeypatch.setattr(extension_loader.MANAGER.blacklists_mgr, "extensions",
+                        list(extension_loader.MANAGER.blacklists_mgr)[1:])
     (tmp_path / "app.py").write_text(RISKY)
     with pytest.raises(RuntimeError):
         quality_collect.sast_metric(tmp_path)
