@@ -54,7 +54,10 @@ def test_claim_is_all_or_nothing(store: Store, tmp_path: Path):
 def test_expired_claim_frees_path(store: Store, tmp_path: Path):
     path = str(tmp_path / "a.txt")
     store.claim([path], agent="codex", ttl_seconds=1)
-    time.sleep(1.1)
+    # Under B7's 0.75 CPU a fixed sleep(1.1) raced the 1 s TTL; wait for expiry with a bounded deadline.
+    deadline = time.monotonic() + 5
+    while store.holder_of(path) is not None and time.monotonic() < deadline:
+        time.sleep(0.1)
 
     assert store.holder_of(path) is None
     assert store.claim([path], agent="claude").ok
