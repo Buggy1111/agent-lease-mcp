@@ -205,8 +205,10 @@ Zdroje: [System prompts](https://platform.claude.com/docs/en/release-notes/syste
 ## Nejbližší kroky
 
 1. ✅ 10. 12.: souhrnné B6 review #115 (`c9106cb..f41b634`, Nox) a Michalovo lidské schválení politiky ve webu; B7 běh 96 na `f41b634` celkově PASS (tests, lint, build, coverage, security).
-2. S Michalem ověřit plný start po přihlášení do Windows a domluvit společnou akceptaci se skutečnými modely.
-3. Další repozitáře a piloty řešit po stabilizaci jádra. Jev a placené/external modely nezapínat automaticky.
+2. 10. 12. web přehlednější (review #117, Nox; main `13c3fab`): „Čeká na tebe“ přímo na Přehledu, panel Koordinátor v Provozu, odstraněné rozporné panely; schvalitelný běh B7 nezmizí za novějšími. Implementováno, ověřeno (plná sada 1364 PASS na Pythonu 3.14) a schváleno. **Nenasazeno:** čeká na Michalovo OK ke snímkům.
+3. 10. 12. koordinátor zapnut (Michal), plán 1 = úkol #3424 (Nox). Fix runner hlásil „tests not verified“. Příčina: `test_memory_stale` na Pythonu 3.14, opraveno v main `ed38e32` (review #118). Oprava #3424 vychází ze staré báze `4bd8314` a překrývá se s #117 (`_quality_runs.py`, `04-quality.js`), takže nový pokus potřebuje novou bázi; znovu ji naslepo nepovolovat.
+4. S Michalem ověřit plný start po přihlášení do Windows a domluvit společnou akceptaci se skutečnými modely.
+5. Další repozitáře a piloty řešit po stabilizaci jádra. Jev a placené/external modely nezapínat automaticky.
 
 ## Historie
 
