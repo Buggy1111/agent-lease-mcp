@@ -24,6 +24,13 @@ from .secret_scan import scan_diff
 from .workspace import commit_diff
 
 
+def _policy_approvable(run: dict) -> bool:
+    """Jediné místo s podmínkami lidského schválení: web i schvalovací volání se nerozejdou."""
+    return bool(run["policy_review_required"] and run["review_status"] == "approved"
+                and run["execution_status"] == "completed"
+                and all(c["status"] == "PASS" for c in run["checks"].values() if c["required"]))
+
+
 @dataclass(frozen=True)
 class MetricObservation:
     format: str
@@ -258,7 +265,7 @@ class QualityRunsMixin:
                 "run_id": row["id"], "execution_id": row["execution_id"],
                 "timestamp": datetime.fromtimestamp(row["recorded_at"], UTC).isoformat(),
                 "evidence_sha256": row["evidence_sha256"], "history": [], "logs": [],
-                "policy_approval": None, "observations": [], "review_status": "pending",
+                "policy_approval": None, "observations": [], "review_status": "pending", "policy_approvable": False,
                 "policy_review_status": "pending" if evidence["attempt"]["policy_paths"] else "not_required"}
         # Approval is read from the existing B6 authority at read time. A new
         # review/re-submit invalidates it; neither caller nor project sets it.
@@ -318,7 +325,7 @@ class QualityRunsMixin:
         interrupted = any(o.get("interrupted") or o.get("output_limited") for o in evidence["observations"])
         if interrupted and status is not Status.FAIL:
             status = Status.REVIEW
-        return {"schema_version": 1, "kind": "quality_run", "executed": True,
+        result = {"schema_version": 1, "kind": "quality_run", "executed": True,
                 "run_id": row["id"], "execution_id": row["execution_id"],
                 "repository": row["repository"], "commit_sha": row["commit_sha"],
                 "base_commit": evidence["base_commit"] or None,
@@ -341,6 +348,9 @@ class QualityRunsMixin:
                           "url": f"/api/quality-log?run_id={row['id']}&check={o['check']}"}
                          for o in evidence["observations"]],
                 "history": [], "evidence_sha256": row["evidence_sha256"]}
+        # Web se podle tohoto příznaku rozhoduje, co nabídnout ke schválení (review #117).
+        result["policy_approvable"] = policy_approval is None and _policy_approvable(result)
+        return result
 
     def quality_human_approve_policy(self, by: str, run_id: int, commit_sha: str, reason: str) -> dict:
         """Human-only, exact-run approval. Never bypasses failed checks or peer review."""
@@ -357,9 +367,7 @@ class QualityRunsMixin:
             if row is None or row["commit_sha"] != commit_sha:
                 raise ValueError("Approval must match the exact recorded run and commit")
             run = self._quality_public(con, row)
-            if (not run["policy_review_required"] or run["review_status"] != "approved"
-                    or any(c["required"] and c["status"] != "PASS" for c in run["checks"].values())
-                    or run["execution_status"] != "completed"):
+            if not _policy_approvable(run):
                 raise PermissionError("Required checks and independent B6 review must pass first")
             if run["policy_approval"] is None:
                 con.execute("INSERT INTO quality_policy_approvals VALUES(?,?,?,?)",
@@ -413,6 +421,23 @@ class QualityRunsMixin:
                                               "status": projected["overall_status"],
                                               "note": projected["commit_sha"]})
                 results.append(result)
+            # Běhy připravené k lidskému schválení nesmí zmizet jen proto, že po nich přišel
+            # novější pokus nebo běh jiné větve (review #117): pošli je zvlášť.
+            shown = [r["run_id"] for r in results]
+            # Limit až na skutečně schvalitelné běhy, ne na kandidáty (jinak je vytlačí 20 novějších FAIL).
+            # shortcut: prochází všechny neschválené běhy s kritickými cestami; při tisících běhů přidat stránkování.
+            pending = con.execute(
+                "SELECT q.* FROM quality_runs q LEFT JOIN quality_policy_approvals a ON a.run_id=q.id"
+                " WHERE a.run_id IS NULL AND json_array_length(json_extract(q.evidence_json,'$.policy_paths'))>0"
+                + (" AND q.repository=?" if args else "") + " ORDER BY q.id DESC", tuple(args),
+            )
+            added = 0
+            for older in pending:
+                if older["id"] not in shown and added < 20:
+                    projected = self._quality_public(con, older)
+                    if projected["policy_approvable"]:
+                        results.append(projected)
+                        added += 1
             return results
 
     def quality_get(self, run_id: int) -> dict | None:

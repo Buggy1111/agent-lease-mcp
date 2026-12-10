@@ -44,6 +44,7 @@ from .web_data import (  # noqa: F401
     _PROJECT_CACHE,
     HISTORY_NOISE,
     about_report,
+    coordinator_report,
     db_version,
     memory_report,
     memory_version,
@@ -220,8 +221,7 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
                 if parts.path == "/api/quarantine": return self._json_response(quarantine_report(store))
                 if parts.path == "/api/memory":
                     return self._json_response(memory_report())
-                if parts.path == "/api/jobs":
-                    return self._json_response({"jobs": open_jobs(store)})
+                if parts.path == "/api/jobs": return self._json_response({"jobs": open_jobs(store), "coordinator": coordinator_report(store)})
                 if parts.path == "/api/catalog":
                     from .catalog import catalog_report
                     return self._json_response(catalog_report(settings.db_path.parent))

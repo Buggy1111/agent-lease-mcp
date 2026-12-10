@@ -411,3 +411,24 @@ def test_older_evidence_without_scan_range_is_not_upgraded_by_a_pinned_review(st
         con.execute("UPDATE quality_runs SET evidence_json=? WHERE id=?",
                     (json.dumps(body), run["run_id"]))
     assert store.quality_get(run["run_id"])["overall_status"] == "REVIEW"
+
+
+def test_approvable_run_stays_listed_after_newer_attempt(store, repo, tmp_path):
+    """Review #117: novější (i neúspěšný) běh nesmí z webu vytlačit běh, který čeká jen na lidské schválení."""
+    plan = inspect_repository(repo, python_project(repo))
+    review(store, plan)
+    ready = record(store, plan)
+    failing = tuple(observation(check.name, exit_code=1 if check.name == "tests" else 0)
+                    for check in plan.checks if check.command)
+    newer = record(store, plan, outcomes=failing)
+    assert newer["overall_status"] == "FAIL"
+    listed = [r["run_id"] for r in store.quality_runs()]
+    assert listed == [newer["run_id"], ready["run_id"]]
+    assert [r["run_id"] for r in store.quality_runs(repository=str(tmp_path / "other"))] == []
+    assert ready["policy_approvable"] is True and newer["policy_approvable"] is False
+    for _ in range(21):   # review #117 kolo 2: limit platí až na schvalitelné běhy, ne na kandidáty
+        newest = record(store, plan, outcomes=failing)
+    assert [r["run_id"] for r in store.quality_runs()] == [newest["run_id"], ready["run_id"]]
+    store.quality_human_approve_policy("michal", ready["run_id"], plan.commit_sha, "fixture approval reason")
+    assert [r["run_id"] for r in store.quality_runs()] == [newest["run_id"]]
+    assert store.quality_get(ready["run_id"])["policy_approvable"] is False

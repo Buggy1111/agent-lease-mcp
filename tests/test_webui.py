@@ -935,7 +935,7 @@ def test_attention_panel_and_live_indicator():
 
 def test_attention_panel_rerenders_when_error_or_fix_changes():
     """Review #57: stejný úkol se změněným last_error/fix nesmí ukazovat staré vysvětlení a tlačítka."""
-    start = PAGE_HTML.index("function renderAttention()")
+    start = PAGE_HTML.index("function renderAttention(")
     key = PAGE_HTML[start:PAGE_HTML.index("list._key = key", start)]
     for field in ("i.m.last_error", "i.m.fix", "i.m.state", "i.r.state", "i.r.policy_review_status"):
         assert field in key, field
@@ -1252,3 +1252,36 @@ def test_task_actions_ui_regression_runs_in_ci():
     script = Path(__file__).parent / "ui" / "task_actions_checks.cjs"
     run = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=False)
     assert run.returncode == 0, run.stderr
+
+
+def test_overview_shows_what_waits_for_human_first_without_duplicate_policy_runs():
+    """Michal 10. 12. („pěkné, ale chaotické“): „Čeká na tebe“ přímo na Přehledu, schválení výrazně,
+    z čekajících kontrol kvality jen nejnovější na repo a větev; opakovaný zápis po neověřených testech není hlavní akce."""
+    for needle in ('id="attnInline"', 'renderAttention(document.getElementById("attnInline"))', 'id="metricAttn"',
+                   'r.policy_review_status !== "approved" && r.run_id).forEach', '"btn-primary"', 'startsWith("fix: waiting for the human") ? "btn-primary"',
+                   'p.state === "done"', "esc(TASK_ERROR(m.last_error)", '"btn-quiet"', 'id="opsCoord"', "function renderCoordinator()"):
+        assert needle in PAGE_HTML, needle
+    for gone in ('id="chartPanel"', 'id="recoList"', 'id="insightsList"', 'id="sourcesList"', 'id="metricAgents"'):
+        assert gone not in PAGE_HTML, gone
+
+
+
+def test_attention_prefers_approvable_run_over_newer_fail_behaviour():
+    """Review #117 kolo 2 (chování): novější FAIL se schváleným B6 na stejné větvi nezastíní schvalitelný běh."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node není k dispozici")
+    start = PAGE_HTML.index("function attentionItems()")
+    code = PAGE_HTML[start:PAGE_HTML.index("function renderAttention(", start)]
+    run = ('{repository: "/r", branch: "b", policy_review_required: true, policy_review_status: "pending", '
+           'review_status: "approved"')
+    harness = f"""
+const latestReviewsAll = [], latestReviews = [], latestBoard = [], historyMessages = () => [];
+const qgRecords = [{run}, run_id: 9, policy_approvable: false}}, {run}, run_id: 5, policy_approvable: true}},
+                   {run}, run_id: 3, policy_approvable: false}}, {run}, branch: "c", run_id: 2, policy_approvable: false}}];
+{code}
+console.log(JSON.stringify(attentionItems().map(i => i.r.run_id)));
+"""
+    out = subprocess.run(["node", "-e", harness], capture_output=True, text=True, timeout=20, check=False)
+    assert out.stdout.strip() == "[5,2]", out.stdout + out.stderr

@@ -144,12 +144,13 @@ function renderNowBar() {
     : n ? `Na tebe čeká ${n} ${n === 1 ? "věc" : n < 5 ? "věci" : "věcí"}.` : "Vše v pořádku — agenti pracují sami.";
   el.dataset.tone = down || lastPaused ? "down" : n ? "attn" : "ok";
   const agent = k => `<span class="now-agent"><img src="/assets/${k}.webp" alt=""><b>${k === "ada" ? "Ada" : "Nox"}</b> ${esc(st[k].label)}${st[k].detail && st[k].state === "working" ? " · " + esc(st[k].detail.slice(0, 60)) : ""}</span>`;
-  setHTMLIfChanged(el, `<span class="now-main">${esc(main)}</span>${agent("ada")}${agent("nox")}${n ? '<button type="button" class="btn-new" id="nowAttn">Vyřešit</button>' : ""}`);
+  setHTMLIfChanged(el, `<span class="now-main">${esc(main)}</span>${agent("ada")}${agent("nox")}${n ? '<button type="button" class="btn-new" id="nowAttn">Ukázat</button>' : ""}`);
   const b = document.getElementById("nowAttn");
-  if (b) b.onclick = () => { renderAttention(); document.getElementById("attnDialog").showModal(); };
+  if (b) b.onclick = () => document.getElementById("attnPanel").scrollIntoView({behavior: "smooth", block: "center"});
 }
 function refreshDashboard() {
   renderNowBar();
+  renderAttention(document.getElementById("attnInline"));
   const all = historyMessages();
   const tasks = all.filter(m => m.kind === "task");
   // Board pokrývá celou frontu; historie zpráv je omezena na 200 položek.
@@ -220,17 +221,19 @@ function renderWork() {
   const attention = attentionItems().reduce((s, i) => s + (i.kind === "more" ? i.n : 1), 0);
   const rows = [["ok", "Dokončeno", tasks.filter(m => m.state === "succeeded").length, "úkoly v načtené historii"],
                 ["work", "Probíhá", board.filter(b => b.active).length, "právě běžící úkoly"],
-                ["wait", "Ve frontě", board.reduce((s, b) => s + (b.queued || 0), 0), "nepřevzaté doručenky ve frontě agentů (zprávy i úkoly)"],
+                ["wait", "Nepřečteno agenty", board.reduce((s, b) => s + (b.queued || 0), 0), "nepřevzaté doručenky ve frontě agentů (zprávy i úkoly)"],
                 ["warn", "Vyžaduje pozornost", attention, "ke kontrole a review čekající na tebe"]];
   setHTMLIfChanged(document.getElementById("workList"), rows.map(([cls, label, n, hint]) =>
     `<li class="work work-${cls}" title="${esc(hint)}"><span class="work-ic" aria-hidden="true"></span><span>${label}</span><b>${latestBoard === null && cls !== "ok" ? "—" : n}</b></li>`).join(""));
   const bell = document.getElementById("bellCount");
   bell.hidden = !attention; bell.textContent = attention;
+  setMetric("metricAttn", attention);
 }
 function openRoomTasks() { showView("room", {focus: false}); document.querySelector('[data-filter="task"]').click(); }
 // ── „Čeká na tebe“: jedno místo pro všechno, co potřebuje člověka ──
 const TASK_ERROR = e => !e ? "" : e === "worker lease expired after start" ? "Běh na pozadí nedoběhl (most přestal hlásit průběh). Výsledek není jistý, proto se sám neopakuje."
   : e.startsWith("fix: waiting for the human") ? "Oprava čeká na tvé povolení zápisu. Použij tlačítko „Povolit zápis jednou“; „Zkusit znovu“ zápis nepovoluje."
+  : e === "fix: tests not verified" ? "Oprava proběhla, ale testy se s ní nepodařilo ověřit (neprošly, nebo chybí testovací příkaz). Další pokus povol jen vědomě, nejdřív ať ji agent prověří."
   : e.startsWith("quarantine") ? "Úkol zadržela bezpečnostní kontrola." : e.startsWith("fix:") ? "Oprava se zápisem do repozitáře čeká na tvé povolení."
   : e.startsWith("checkpoint:") ? "Pracovní složka se od uložení změnila." : e;
 function attentionItems() {
@@ -238,16 +241,21 @@ function attentionItems() {
   (latestReviewsAll || latestReviews || []).filter(r => r.state === "escalated").forEach(r => items.push({kind: "review", r}));
   const tasks = historyMessages().filter(m => (m.kind === "task" && ["needs_review", "failed", "dead_letter"].includes(m.state)) || (m.kind === "chat" && m.quarantine?.can_approve));
   tasks.forEach(m => items.push({kind: "task", m}));
-  (qgRecords || []).filter(r => r.policy_review_required && r.policy_review_status !== "approved" && r.run_id).forEach(r => items.push({kind: "policy", r}));
+  // Jeden běh na repo a větev: přednost má schvalitelný (policy_approvable ze serveru), pak nejnovější.
+  const newest = new Map(), rank = r => [r.policy_approvable ? 1 : 0, r.run_id];
+  (qgRecords || []).filter(r => r.policy_review_required && r.policy_review_status !== "approved" && r.run_id).forEach(r => {
+    const k = r.repository + "@" + (r.branch || r.commit_sha), o = newest.get(k);
+    if (!o || rank(r)[0] > rank(o)[0] || (rank(r)[0] === rank(o)[0] && r.run_id > o.run_id)) newest.set(k, r); });
+  newest.forEach(r => items.push({kind: "policy", r}));
   const hidden = (latestBoard || []).reduce((s, b) => s + (b.needs_review || 0), 0) - tasks.filter(m => m.state === "needs_review").length;
   if (hidden > 0) items.push({kind: "more", n: hidden});
   return items;
 }
-function renderAttention() {
-  const list = document.getElementById("attnList"), items = attentionItems();
+function renderAttention(list = document.getElementById("attnList")) {
+  const items = attentionItems();
   // Klíč nese vše, co se v panelu zobrazuje nebo určuje tlačítka (review #57: last_error, fix, stav review/kvality).
   const key = JSON.stringify(items.map(i => [i.kind, i.n, i.m && [i.m.id, i.m.state, i.m.last_error, i.m.fix, i.m.recipient, i.m.quarantine],
-    i.r && [i.r.id, i.r.run_id, i.r.state, i.r.policy_review_status, i.r.topic]]));
+    i.r && [i.r.id, i.r.run_id, i.r.state, i.r.policy_review_status, i.r.policy_approvable, i.r.topic]]));
   if (list._key === key) return;
   list._key = key;
   list.innerHTML = items.length ? "" : '<div class="attn-empty">✓ Nic nečeká. Agenti si poradí sami.</div>';
@@ -265,7 +273,7 @@ function renderAttention() {
       renderTaskActions(m, div);
     } else if (it.kind === "policy") {
       const r = it.r;
-      div.innerHTML = `<h3>Kontrola kvality: ${esc(String(r.repository).split("/").pop())}</h3><p>Commit mění testy nebo pravidla a čeká na tvé schválení.</p><div class="btns"><button class="btn">Otevřít v Kvalitě</button></div>`;
+      div.innerHTML = `<h3>Kontrola kvality: ${esc(String(r.repository).split("/").pop())} · ${esc(r.branch || (r.commit_sha || "").slice(0, 10))}</h3><p>Commit mění testy nebo pravidla. ${r.policy_approvable ? "Review i povinné kontroly prošly, čeká jen tvé schválení." : r.review_status === "approved" ? "Review je schválené, ale povinné kontroly neprošly: schválit zatím nejde." : "Nejdřív ho musí schválit nezávislé review, tlačítko schválení se pak ukáže v Kvalitě."}</p><div class="btns"><button class="btn${r.policy_approvable ? " btn-primary" : ""}">Otevřít v Kvalitě</button></div>`;
       div.querySelector("button").onclick = () => { document.getElementById("attnDialog").close(); qgSelected = r.run_id; showView("quality"); };
     } else {
       div.innerHTML = `<h3>Dalších ${it.n} úkolů ke kontrole</h3><p>Jsou starší než načtená historie místnosti.</p><div class="btns"><button class="btn">Ukázat v místnosti</button></div>`;
@@ -275,6 +283,9 @@ function renderAttention() {
   });
 }
 document.getElementById("bellBtn").onclick = () => { renderAttention(); document.getElementById("attnDialog").showModal(); };
+const attnCard = document.getElementById("metricAttnCard");
+attnCard.onclick = () => { showView("overview"); document.getElementById("attnPanel").scrollIntoView({behavior: "smooth", block: "center"}); };
+attnCard.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); attnCard.onclick(); } };
 document.getElementById("attnClose").onclick = () => document.getElementById("attnDialog").close();
 // ── Živá data: kdy přišla poslední aktualizace ──
 let lastLiveTick = 0;
@@ -286,6 +297,7 @@ setInterval(() => {
   txt.textContent = state === "down" ? "Spojení přerušeno" : age === null ? "Připojuji…" : state === "stale" ? `Data stará ${age} s` : "Živě";
   if (lastRoomAt && lastRoomAt !== lastLiveTick) { lastLiveTick = lastRoomAt; pill.classList.remove("tick"); void pill.offsetWidth; pill.classList.add("tick"); }
   if (document.getElementById("attnDialog").open) renderAttention();
+  if (currentView === "overview") renderAttention(document.getElementById("attnInline"));
 }, 1000);
 document.querySelectorAll("[data-goto]").forEach(b => { b.onclick = () => b.dataset.goto === "room-tasks" ? openRoomTasks() : showView(b.dataset.goto);
   if (b.getAttribute("role") === "link") b.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); b.onclick(); } }; });

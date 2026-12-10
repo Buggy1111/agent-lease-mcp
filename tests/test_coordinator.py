@@ -247,3 +247,18 @@ def test_cli_refuses_unsafe_or_invalid_plan_input(fixture, tmp_path, monkeypatch
     assert "error" in json.loads(capsys.readouterr().out)
     with store._connect() as con:
         assert con.execute("SELECT count(*) FROM coord_plans").fetchone()[0] == 0
+
+
+def test_web_coordinator_report_is_read_only_overview(fixture):
+    """Provoz ve webu (10. 12.): plán a stav kroků z inspekce; nic nespouští ani neváže."""
+    from agent_lease_mcp.web_data import coordinator_report
+
+    store, plan, _ = fixture
+    created = store.coordinator_create("codex", plan)
+    [row] = coordinator_report(store)
+    assert row["id"] == created["id"] and row["state"] == "draft"
+    assert row["steps"] == [{"ordinal": 0, "state": "waiting", "reason": row["steps"][0]["reason"],
+                             "agent": "claude-code", "reviewer": "codex", "text": "TEST ONLY change source",
+                             "task_id": None, "review_id": None, "run_id": None}]
+    assert store.coordinator_get(created["id"], viewer="codex")["bindings"][0]["task_id"] is None
+

@@ -100,7 +100,8 @@ let qgFilter = "all", rvFilter = "you";
 const QG_OPEN = s => ["REVIEW", "SETUP_REQUIRED"].includes(s);
 function qgLatest() {
   const seen = new Set();
-  return (qgRecords || []).filter(r => !seen.has(r.repository) && seen.add(r.repository));
+  // Nejnovější běh na repo; navíc každý starší běh, který čeká jen na lidské schválení (review #117).
+  return (qgRecords || []).filter(r => (!seen.has(r.repository) && seen.add(r.repository)) || r.policy_approvable === true);
 }
 function renderQualityGate() {
   const latest = qgLatest(), all = latestReviewsAll || [];
@@ -165,7 +166,7 @@ function renderQualityProject() {
   if (!r) { setHTMLIfChanged(el, `<div class="empty">${qgRecords === null ? "Výsledky nejsou dostupné." : "Vyber kontrolu ze seznamu."}</div>`); return; }
   const tone = s => s === "PASS" ? "done" : s === "FAIL" ? "fail" : s === "REVIEW" ? "warn" : "";
   const history = (qgRecords || []).filter(x => x.repository === r.repository && x.run_id !== r.run_id).slice(0, 6);
-  const canApprove = r.policy_review_required && r.policy_review_status !== "approved" && r.review_status === "approved" && Object.values(r.checks || {}).every(c => !c.required || c.status === "PASS");
+  const canApprove = r.policy_approvable === true;
   const executionLabels = {not_started: "Kontroly nebyly spuštěny", busy: "Runner je obsazený", unverified: "Průběh kontrol nelze ověřit", interrupted: "Kontroly byly přerušeny", completed: "Kontroly byly dokončeny"};
   setHTMLIfChanged(el, `<div class="pg-progress">Celkový stav ${qgBadge(r.overall_status)}<span class="h-sub">${esc(r.repository)}</span></div>`
     + (r.execution_status ? `<p class="pg-desc">${esc(executionLabels[r.execution_status] || "Stav spuštění není známý")}${r.error ? ": " + esc(r.error) : ""}</p>` : "")

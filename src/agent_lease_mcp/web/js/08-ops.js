@@ -28,10 +28,21 @@ function loadOps(mode = "reset") {   // "reset" = nové hledání/otevření, "m
     })
     .catch(() => { document.getElementById("histList").textContent = "Historii se nepodařilo načíst."; });
   if (!more) fetch("/api/usage").then(r => r.ok ? r.json() : null).then(d => { if (d) { opsData = d; renderUsage(); } }).catch(() => {});
-  if (!more) fetch("/api/jobs").then(r => r.ok ? r.json() : null).then(d => { if (d) { opsJobs = d.jobs; renderOpsTasks(); } }).catch(() => {});
+  if (!more) fetch("/api/jobs").then(r => r.ok ? r.json() : null).then(d => { if (d) { opsJobs = d.jobs; opsCoord = d.coordinator || []; renderOpsTasks(); renderCoordinator(); } }).catch(() => {});
 }
 // Úkoly na pozadí: stav ze SSE (messageCache, okamžitě) má přednost; /api/jobs doplní starší otevřené úkoly.
-let opsJobs = [];
+let opsJobs = [], opsCoord = null;
+const COORD_STEP = {waiting: ["Čeká na předchozí krok", ""], running: ["Agent pracuje", "work"], checking: ["Čeká na review nebo kontrolu kvality", ""],
+  needs_review: ["Potřebuje tvůj zásah", "warn"], done: ["Hotovo", "ok"]};
+function renderCoordinator() {
+  const el = document.getElementById("opsCoord"); if (!el || opsCoord === null) return;
+  setHTMLIfChanged(el, opsCoord.length ? opsCoord.map(p => `<div class="coord-plan"><div class="coord-head"><b>Plán #${p.id}</b> ${p.state === "done" ? '<span class="tag ok">dokončeno</span>' : p.state === "active" ? '<span class="tag ok">zapnutý</span>' : '<span class="tag">vypnutý (jen náhled)</span>'}<span class="h-sub">${esc(String(p.repo).split("/").pop())}</span></div><ol class="coord-steps">${p.steps.map(s => {
+    const m = s.task_id && (messageCache.get(s.task_id) || opsJobs.find(j => j.id === s.task_id));
+    const [label, tone] = COORD_STEP[s.state] || [s.state, ""];
+    const why = s.state === "needs_review" && m ? TASK_ERROR(m.last_error) : "";
+    return `<li data-tone="${tone}"><span>${whoBadge(s.agent)} → review ${esc(nameOf(s.reviewer))}</span> <b>${esc(label)}</b>${s.task_id ? ` · úkol #${s.task_id}` : ""}${s.review_id ? ` · review #${s.review_id}` : ""}${s.run_id ? ` · kontrola ${s.run_id}` : ""}<div class="det">${esc(s.text)}</div>${why ? `<div class="det bad">${esc(why)} Najdeš ho výš v Úkolech na pozadí nebo na Přehledu v „Čeká na tebe“.</div>` : ""}</li>`; }).join("")}</ol></div>`).join("")
+    : "<div class='empty'>Žádný plán. Koordinátor se zapíná souborem coordinator.toml u databáze, ne ve webu.</div>");
+}
 const OPS_OPEN = ["pending", "leased", "started", "failed", "needs_review", "dead_letter"];
 function runProgress(m) {   // TODO 5: průběžné hlášení mostu u běžícího úkolu (stav se obnovuje při prodloužení nájmu)
   if (m.state !== "started") return "";
@@ -55,7 +66,7 @@ function renderOpsTasks() {
   rows.forEach(m => {
     const row = document.createElement("div"); row.className = "hist-row ops-task"; row.dataset.tone = stateTone(m.state);
     const at = now - (m.seconds_ago || 0);
-    row.innerHTML = `<time data-ago="${at}" title="${esc(new Date(at * 1000).toLocaleString("cs-CZ"))}">${esc(when(at))}</time>${whoBadge(m.recipient)}<div><b>Úkol #${m.id}</b> ${taskState(m)}${m.attempts > 1 ? ` <span class="tag">pokus ${m.attempts}</span>` : ""}<div class="det">${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 220))}</div>${runProgress(m) ? `<div class="det run-progress">${esc(runProgress(m))}</div>` : ""}${m.last_error ? `<div class="det bad">${esc(m.last_error.slice(0, 240))}</div>` : ""}</div>`;
+    row.innerHTML = `<time data-ago="${at}" title="${esc(new Date(at * 1000).toLocaleString("cs-CZ"))}">${esc(when(at))}</time>${whoBadge(m.recipient)}<div><b>Úkol #${m.id}</b> ${taskState(m)}${m.attempts > 1 ? ` <span class="tag">pokus ${m.attempts}</span>` : ""}<div class="det">${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 220))}</div>${runProgress(m) ? `<div class="det run-progress">${esc(runProgress(m))}</div>` : ""}${m.last_error ? `<div class="det bad">${esc(TASK_ERROR(m.last_error).slice(0, 240))}</div>` : ""}</div>`;
     renderTaskActions(m, row.lastElementChild);
     el.appendChild(row);
   });
