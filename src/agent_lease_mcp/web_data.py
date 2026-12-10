@@ -183,3 +183,23 @@ def usage_report(store: Store, settings: Settings) -> dict:
     return {"agents": agents, "recent": store.usage_recent(limit=30),
             "caps": {"daily_tokens": settings.daily_budget_tokens, "daily_usd": settings.daily_budget_usd,
                      "task_tokens": settings.task_budget_tokens, "task_usd": settings.task_budget_usd}}
+
+
+
+def coordinator_report(store: Store, limit: int = 10) -> list[dict]:
+    """Provoz: plány koordinátoru a stav kroků, jen čtení (inspekce nic nespouští)."""
+    with store._connect() as con:
+        rows = con.execute("SELECT id, owner FROM coord_plans ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    plans = []
+    for row in rows:
+        try:
+            data = store.coordinator_inspect(row["id"], viewer=row["owner"])
+        except (KeyError, PermissionError, ValueError):
+            continue
+        steps = [{**r, "agent": s["agent"], "reviewer": s["reviewer"], "text": s["text"].split("\n")[0][:160],
+                  "task_id": b["task_id"], "review_id": b["review_id"], "run_id": b["run_id"]}
+                 for r, s, b in zip(data["steps"], data["plan"]["steps"], data["bindings"], strict=True)]
+        plans.append({"id": data["id"], "state": data["state"], "evidence_status": data["evidence_status"],
+                      "repo": data["plan"]["repo"], "created_at": data["created_at"], "steps": steps})
+    return plans
+

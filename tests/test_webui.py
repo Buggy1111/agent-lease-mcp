@@ -935,7 +935,7 @@ def test_attention_panel_and_live_indicator():
 
 def test_attention_panel_rerenders_when_error_or_fix_changes():
     """Review #57: stejný úkol se změněným last_error/fix nesmí ukazovat staré vysvětlení a tlačítka."""
-    start = PAGE_HTML.index("function renderAttention()")
+    start = PAGE_HTML.index("function renderAttention(")
     key = PAGE_HTML[start:PAGE_HTML.index("list._key = key", start)]
     for field in ("i.m.last_error", "i.m.fix", "i.m.state", "i.r.state", "i.r.policy_review_status"):
         assert field in key, field
@@ -1252,3 +1252,14 @@ def test_task_actions_ui_regression_runs_in_ci():
     script = Path(__file__).parent / "ui" / "task_actions_checks.cjs"
     run = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60, check=False)
     assert run.returncode == 0, run.stderr
+
+
+def test_overview_shows_what_waits_for_human_first_without_duplicate_policy_runs():
+    """Michal 10. 12. („pěkné, ale chaotické“): „Čeká na tebe“ přímo na Přehledu, schválení výrazně,
+    kontrola kvality jen nejnovější běh na větev a ne znovu pro commit, který už člověk schválil."""
+    for needle in ('id="attnInline"', 'renderAttention(document.getElementById("attnInline"))', 'id="metricAttn"',
+                   "approved.has(r.commit_sha)", '"btn-primary"', '"btn-quiet"', 'id="opsCoord"', "function renderCoordinator()"):
+        assert needle in PAGE_HTML, needle
+    for gone in ('id="chartPanel"', 'id="recoList"', 'id="insightsList"', 'id="sourcesList"', 'id="metricAgents"'):
+        assert gone not in PAGE_HTML, gone
+

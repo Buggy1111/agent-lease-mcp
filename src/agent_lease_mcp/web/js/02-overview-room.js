@@ -1,42 +1,15 @@
 // ── Přehled podle předlohy 02: jen skutečná data ──
 let latestReviewsAll = null, dashResearch = null, dashKnowledge = null;
-const DONE_REVIEW = r => r.verdict === "approved" && r.verdict_at;
 function loadDashData() {
   fetch("/api/research").then(r => r.ok ? r.json() : null).then(d => { if (d) { dashResearch = d.research || []; renderDash(); } }).catch(() => {});
   fetch("/api/knowledge").then(r => r.ok ? r.json() : null).then(d => { if (d) { dashKnowledge = d.entries || []; renderDash(); } }).catch(() => {});
 }
 setInterval(() => { if (!document.hidden && currentView === "overview") loadDashData(); }, 15000);
-function renderChart() {
-  const all = latestReviewsAll || [], svg = document.getElementById("chartSvg");
-  if (!all.length) { document.getElementById("chartPct").textContent = "—"; svg.innerHTML = ""; return; }
-  const day = 86400, end = new Date(); end.setHours(24, 0, 0, 0);
-  const points = [...Array(7)].map((_, i) => {
-    const t = end.getTime() / 1000 - (6 - i) * day;
-    const created = all.filter(r => r.created_at <= t), done = created.filter(r => DONE_REVIEW(r) && r.verdict_at <= t);
-    return {t, pct: created.length ? Math.round(100 * done.length / created.length) : 0};
-  });
-  const now = points[6].pct, delta = now - points[0].pct;
-  document.getElementById("chartPct").textContent = now + " %";
-  const d = document.getElementById("chartDelta"); d.textContent = (delta >= 0 ? "▲ +" : "▼ ") + delta + " p. b. (7 dní)"; d.dataset.tone = delta >= 0 ? "ok" : "bad";
-  const W = 360, H = 150, L = 42, B = 20, x = i => L + i * (W - L - 8) / 6, y = p => 8 + (H - B - 8) * (1 - p / 100);
-  const line = points.map((p, i) => `${x(i)},${y(p.pct)}`).join(" ");
-  const days = ["Ne","Po","Út","St","Čt","Pá","So"];
-  svg.innerHTML = `<defs><linearGradient id="cg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#923BFF" stop-opacity=".55"/><stop offset="1" stop-color="#923BFF" stop-opacity="0"/></linearGradient></defs>`
-    + [0, 25, 50, 75, 100].map(p => `<line x1="${L}" x2="${W - 8}" y1="${y(p)}" y2="${y(p)}" class="grid"/><text x="${L - 6}" y="${y(p) + 4}" class="ax" text-anchor="end">${p} %</text>`).join("")
-    + `<polygon points="${x(0)},${y(0)} ${line} ${x(6)},${y(0)}" fill="url(#cg)"/><polyline points="${line}" class="pl"/>`
-    + points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.pct)}" r="${i === 6 ? 5 : 3.5}" class="${i === 6 ? "pt last" : "pt"}"><title>${p.pct} % schváleno</title></circle><text x="${x(i)}" y="${H - 4}" class="ax" text-anchor="middle">${days[new Date((p.t - day) * 1000).getDay()]}</text>`).join("");
-}
 function renderDash() {
-  const all = latestReviewsAll || [], board = latestBoard || [];
   const tasks = historyMessages().filter(m => m.kind === "task");
-  const openRepos = new Set(all.filter(r => !["approved", "closed"].includes(r.state)).map(r => r.repo));
-  setMetric("metricAgents", latestReviewsAll === null ? "—" : openRepos.size);
   const OPEN = ["pending", "leased", "started", "accepted", "unread"];
   setMetric("metricRunning", tasks.filter(m => OPEN.includes(m.state || "pending")).length);
   setMetric("metricQueued", dashResearch === null ? "—" : dashResearch.filter(r => ["running", "synthesizing"].includes(r.state)).length);
-  setMetric("metricReview", dashResearch === null ? "—" : dashResearch.filter(r => r.state === "done" || r.state === "partial").length);
-  setMetric("metricReviews", all.length ? Math.round(100 * all.filter(DONE_REVIEW).length / all.length) + " %" : "—");
-  renderChart();
   // aktivní úkoly: otevřené úkoly v načtené historii, se štítkem adresáta
   const open = tasks.filter(m => ["pending", "leased", "started", "accepted", "unread"].includes(m.state || "pending")).slice(-6).reverse();
   document.getElementById("tasksCount").textContent = `(${tasks.filter(m => ["pending", "leased", "started", "accepted", "unread"].includes(m.state || "pending")).length})`;
@@ -44,24 +17,6 @@ function renderDash() {
     const who = m.recipient === "claude-code" ? ["Ada", "ada"] : m.recipient === "codex" ? ["Nox", "nox"] : [nameOf(m.recipient), "other"];
     return `<li class="task-row"><span class="box ${m.state === "started" ? "run" : ""}" aria-hidden="true"></span><span class="task-text" title="${esc(m.text)}">${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 90))}</span><span class="who-badge ${who[1]}">${esc(who[0])}</span></li>`;
   }).join("") : "<li class='empty'>Žádné otevřené úkoly.</li>");
-  // zdroje znalostí: sdílená paměť
-  const kb = dashKnowledge || [];
-  document.getElementById("sourcesCount").textContent = dashKnowledge === null ? "" : `(${kb.length})`;
-  setHTMLIfChanged(document.getElementById("sourcesList"), kb.length ? kb.slice(0, 5).map(e => `<li class="src-row"><span class="src-ic" aria-hidden="true">▤</span><span class="task-text" title="${esc(e.symptom)}">${esc((e.project ? e.project + " – " : "") + e.symptom.slice(0, 70))}</span><span class="src-st ${e.status === "verified" ? "ok" : ""}" title="${esc(KB_LABEL[e.status] || e.status)}">${e.status === "verified" ? "✓" : "○"}</span></li>`).join("")
-    : `<li class="empty">${dashKnowledge === null ? "Načítám…" : "Paměť je zatím prázdná."}</li>`);
-  // klíčové insighty: dokončené výzkumy
-  const done = (dashResearch || []).filter(r => r.state === "done" || r.state === "partial");
-  const fresh = done.filter(r => r.finished_at && Date.now() / 1000 - r.finished_at < 86400).length;
-  const nb = document.getElementById("insightsNew"); nb.hidden = !fresh; nb.textContent = `${fresh} nové`;
-  setHTMLIfChanged(document.getElementById("insightsList"), done.length ? done.slice(0, 3).map(r => `<li title="${esc(r.question)}">${esc(r.question.slice(0, 95))}</li>`).join("")
-    : `<li class="empty">${dashResearch === null ? "Načítám…" : "Zatím žádný dokončený výzkum."}</li>`);
-  // doporučení: co čeká na člověka (review a úkoly ke kontrole)
-  const reco = [];
-  all.filter(r => r.state === "escalated").forEach(r => reco.push(`Rozhodnout review #${r.id} – ${r.topic.slice(0, 60)}`));
-  all.filter(r => r.state === "approved").forEach(r => reco.push(`Sloučit schválené review #${r.id} – ${r.topic.slice(0, 55)}`));
-  board.filter(b => b.needs_review).forEach(b => reco.push(`Zkontrolovat ${b.needs_review} úkol(y) u ${nameOf(b.agent)}`));
-  all.filter(r => r.state === "changes_requested" && r.author === me).forEach(r => reco.push(`Opravit review #${r.id} podle připomínek`));
-  setHTMLIfChanged(document.getElementById("recoList"), reco.length ? reco.slice(0, 4).map(x => `<li>${esc(x)}</li>`).join("") : "<li class='empty'>Nic nečeká na tvé rozhodnutí.</li>");
 }   // stáří dat se projeví i bez nové zprávy
 function renderActivity() {
   const items = dedupeActivity(historyMessages().filter(m => (m.agent === "claude-code" || m.agent === "codex") && !isSystem(m)).reverse()).slice(0, 8);
@@ -306,15 +261,15 @@ function renderTaskActions(m,div) {
     const awaitingFixApproval = m.fix && m.state === "needs_review" && (m.last_error || "").startsWith("fix: waiting for the human");
     const actions = document.createElement("div");
     actions.className = "actions";
-    const add = (label, fn) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.onclick = fn; actions.appendChild(b); };
+    const add = (label, fn, cls = "") => { const b = document.createElement("button"); b.className = "btn " + cls; b.textContent = label; b.onclick = fn; actions.appendChild(b); };
     if (["pending", "leased", "started", "failed", "needs_review", "dead_letter"].includes(m.state)) {
-      add("✕ Zrušit úkol", () => { if (confirm(`Zrušit úkol #${m.id}?`)) control("cancel", m.id, m.recipient); });
+      add("✕ Zrušit úkol", () => { if (confirm(`Zrušit úkol #${m.id}?`)) control("cancel", m.id, m.recipient); }, "btn-quiet");
     }
     if (m.state === "needs_review" && (m.last_error || "").startsWith("quarantine")) {
       add("Schválit a spustit jednou", () => {
         const reason = prompt("Proč je bezpečné tento zadržený úkol spustit? (zaznamená se)");
         if (reason) post("/api/approve", {id: m.id, to: m.recipient, reason});
-      });
+      }, "btn-primary");
     }
     if (m.fix) {
       const info = document.createElement("div");
@@ -334,7 +289,7 @@ Proč ji povolit? (zaznamená se)`);
         if (reason === "") alert("Bez důvodu povolit nejde. Klikni znovu a napiš krátký důvod.");
         else if (reason) post("/api/approve-fix", {id: m.id, to: m.recipient, reason})
           .then(ok => { if (ok) alert(`Povoleno. Úkol #${m.id} se spustí během pár sekund; průběh uvidíš v Provozu.`); });
-      });
+      }, "btn-primary");
     }
     if (m.state === "needs_review" && (m.last_error || "").startsWith("checkpoint:")) {
       add("Přesto navázat (jednou)", () => {
