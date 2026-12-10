@@ -1264,3 +1264,24 @@ def test_overview_shows_what_waits_for_human_first_without_duplicate_policy_runs
     for gone in ('id="chartPanel"', 'id="recoList"', 'id="insightsList"', 'id="sourcesList"', 'id="metricAgents"'):
         assert gone not in PAGE_HTML, gone
 
+
+
+def test_attention_prefers_approvable_run_over_newer_fail_behaviour():
+    """Review #117 kolo 2 (chování): novější FAIL se schváleným B6 na stejné větvi nezastíní schvalitelný běh."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node není k dispozici")
+    start = PAGE_HTML.index("function attentionItems()")
+    code = PAGE_HTML[start:PAGE_HTML.index("function renderAttention(", start)]
+    run = ('{repository: "/r", branch: "b", policy_review_required: true, policy_review_status: "pending", '
+           'review_status: "approved"')
+    harness = f"""
+const latestReviewsAll = [], latestReviews = [], latestBoard = [], historyMessages = () => [];
+const qgRecords = [{run}, run_id: 9, policy_approvable: false}}, {run}, run_id: 5, policy_approvable: true}},
+                   {run}, run_id: 3, policy_approvable: false}}, {run}, branch: "c", run_id: 2, policy_approvable: false}}];
+{code}
+console.log(JSON.stringify(attentionItems().map(i => i.r.run_id)));
+"""
+    out = subprocess.run(["node", "-e", harness], capture_output=True, text=True, timeout=20, check=False)
+    assert out.stdout.strip() == "[5,2]", out.stdout + out.stderr

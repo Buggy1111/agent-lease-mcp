@@ -425,5 +425,10 @@ def test_approvable_run_stays_listed_after_newer_attempt(store, repo, tmp_path):
     listed = [r["run_id"] for r in store.quality_runs()]
     assert listed == [newer["run_id"], ready["run_id"]]
     assert [r["run_id"] for r in store.quality_runs(repository=str(tmp_path / "other"))] == []
+    assert ready["policy_approvable"] is True and newer["policy_approvable"] is False
+    for _ in range(21):   # review #117 kolo 2: limit platí až na schvalitelné běhy, ne na kandidáty
+        newest = record(store, plan, outcomes=failing)
+    assert [r["run_id"] for r in store.quality_runs()] == [newest["run_id"], ready["run_id"]]
     store.quality_human_approve_policy("michal", ready["run_id"], plan.commit_sha, "fixture approval reason")
-    assert [r["run_id"] for r in store.quality_runs()] == [newer["run_id"]]
+    assert [r["run_id"] for r in store.quality_runs()] == [newest["run_id"]]
+    assert store.quality_get(ready["run_id"])["policy_approvable"] is False

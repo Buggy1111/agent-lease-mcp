@@ -241,10 +241,11 @@ function attentionItems() {
   (latestReviewsAll || latestReviews || []).filter(r => r.state === "escalated").forEach(r => items.push({kind: "review", r}));
   const tasks = historyMessages().filter(m => (m.kind === "task" && ["needs_review", "failed", "dead_letter"].includes(m.state)) || (m.kind === "chat" && m.quarantine?.can_approve));
   tasks.forEach(m => items.push({kind: "task", m}));
-  // Z běhů čekajících na schválení jen nejnovější na repo a větev (dřív se tentýž commit opakoval).
-  const newest = new Map();
+  // Jeden běh na repo a větev: přednost má schvalitelný (policy_approvable ze serveru), pak nejnovější.
+  const newest = new Map(), rank = r => [r.policy_approvable ? 1 : 0, r.run_id];
   (qgRecords || []).filter(r => r.policy_review_required && r.policy_review_status !== "approved" && r.run_id).forEach(r => {
-    const k = r.repository + "@" + (r.branch || r.commit_sha); if (!newest.has(k) || newest.get(k).run_id < r.run_id) newest.set(k, r); });
+    const k = r.repository + "@" + (r.branch || r.commit_sha), o = newest.get(k);
+    if (!o || rank(r)[0] > rank(o)[0] || (rank(r)[0] === rank(o)[0] && r.run_id > o.run_id)) newest.set(k, r); });
   newest.forEach(r => items.push({kind: "policy", r}));
   const hidden = (latestBoard || []).reduce((s, b) => s + (b.needs_review || 0), 0) - tasks.filter(m => m.state === "needs_review").length;
   if (hidden > 0) items.push({kind: "more", n: hidden});
@@ -254,7 +255,7 @@ function renderAttention(list = document.getElementById("attnList")) {
   const items = attentionItems();
   // Klíč nese vše, co se v panelu zobrazuje nebo určuje tlačítka (review #57: last_error, fix, stav review/kvality).
   const key = JSON.stringify(items.map(i => [i.kind, i.n, i.m && [i.m.id, i.m.state, i.m.last_error, i.m.fix, i.m.recipient, i.m.quarantine],
-    i.r && [i.r.id, i.r.run_id, i.r.state, i.r.policy_review_status, i.r.topic]]));
+    i.r && [i.r.id, i.r.run_id, i.r.state, i.r.policy_review_status, i.r.policy_approvable, i.r.topic]]));
   if (list._key === key) return;
   list._key = key;
   list.innerHTML = items.length ? "" : '<div class="attn-empty">✓ Nic nečeká. Agenti si poradí sami.</div>';
@@ -272,7 +273,7 @@ function renderAttention(list = document.getElementById("attnList")) {
       renderTaskActions(m, div);
     } else if (it.kind === "policy") {
       const r = it.r;
-      div.innerHTML = `<h3>Kontrola kvality: ${esc(String(r.repository).split("/").pop())} · ${esc(r.branch || (r.commit_sha || "").slice(0, 10))}</h3><p>Commit mění testy nebo pravidla. ${r.review_status === "approved" ? "Review je schválené, čeká jen tvé schválení." : "Nejdřív ho musí schválit nezávislé review, tlačítko schválení se pak ukáže v Kvalitě."}</p><div class="btns"><button class="btn${r.review_status === "approved" ? " btn-primary" : ""}">Otevřít v Kvalitě</button></div>`;
+      div.innerHTML = `<h3>Kontrola kvality: ${esc(String(r.repository).split("/").pop())} · ${esc(r.branch || (r.commit_sha || "").slice(0, 10))}</h3><p>Commit mění testy nebo pravidla. ${r.policy_approvable ? "Review i povinné kontroly prošly, čeká jen tvé schválení." : r.review_status === "approved" ? "Review je schválené, ale povinné kontroly neprošly: schválit zatím nejde." : "Nejdřív ho musí schválit nezávislé review, tlačítko schválení se pak ukáže v Kvalitě."}</p><div class="btns"><button class="btn${r.policy_approvable ? " btn-primary" : ""}">Otevřít v Kvalitě</button></div>`;
       div.querySelector("button").onclick = () => { document.getElementById("attnDialog").close(); qgSelected = r.run_id; showView("quality"); };
     } else {
       div.innerHTML = `<h3>Dalších ${it.n} úkolů ke kontrole</h3><p>Jsou starší než načtená historie místnosti.</p><div class="btns"><button class="btn">Ukázat v místnosti</button></div>`;
