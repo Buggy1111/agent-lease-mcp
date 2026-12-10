@@ -204,7 +204,7 @@ Zdroje: [System prompts](https://platform.claude.com/docs/en/release-notes/syste
 
 ## Nejbližší kroky
 
-1. Michal ve webu (Kvalita) posoudí a případně schválí změny testů/CI/pravidel proti `policy_base` `c9106cb`; agent to za něj neschvaluje.
+1. ✅ 10. 12.: souhrnné B6 review #115 (`c9106cb..f41b634`, Nox) a Michalovo lidské schválení politiky ve webu; B7 běh 96 na `f41b634` celkově PASS (tests, lint, build, coverage, security).
 2. S Michalem ověřit plný start po přihlášení do Windows a domluvit společnou akceptaci se skutečnými modely.
 3. Další repozitáře a piloty řešit po stabilizaci jádra. Jev a placené/external modely nezapínat automaticky.
 
