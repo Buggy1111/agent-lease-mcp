@@ -59,5 +59,6 @@ Běžící relace Claude Code a Codexu mají MCP server ze starého runtime, dok
 - Review #113 (sloučeno `cda298f`, jen testy, nasazení není potřeba): `test_store::test_expired_claim_frees_path`
   čeká na vypršení s limitem místo pevného `sleep(1.1)` proti TTL 1 s; dva wall-clock limity
   v `test_bridge_checkpoint` 1 s → 3 s. Plná sada 1357 PASS, sandbox s ostrými limity 3× PASS.
-  B7: běh 92 (`2b458e7`, před opravou) FAIL tests/coverage, běhy 93 a 94 (`e1ecc2c`, `f4172d1`) PASS;
+  B7: běh 92 (`2b458e7`, před opravou) FAIL tests/coverage, běhy 93 a 94 (`e1ecc2c`, `f4172d1`) tests/coverage PASS,
+  celkový stav REVIEW (čeká B6 review a lidské schválení změn politiky proti `c9106cb`);
   v běhu 94 Bandit 165 souborů, 68 nálezů, 0 neznámých.
