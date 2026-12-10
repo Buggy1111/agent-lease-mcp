@@ -32,8 +32,11 @@ def missing_paths(text: str, home: Path) -> list[str]:
         path = Path(str(home) + raw[1:]) if raw.startswith("~") else Path(raw)
         if raw in out or ".." in path.parts or not _inside(path, home):
             continue   # review #80: ../ ani symlink ven z domova se nezkoumá
-        try:
-            exists = path.exists()
+        try:   # Python 3.14: Path.exists() u příliš dlouhého jména vrací False, nevyhodí OSError
+            path.stat()
+            exists = True
+        except (FileNotFoundError, NotADirectoryError):
+            exists = False
         except OSError:   # třeba příliš dlouhé jméno: přeskočit, ne shodit report
             continue
         if not exists:
