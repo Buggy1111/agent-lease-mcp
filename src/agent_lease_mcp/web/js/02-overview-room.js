@@ -289,7 +289,7 @@ Proč ji povolit? (zaznamená se)`);
         if (reason === "") alert("Bez důvodu povolit nejde. Klikni znovu a napiš krátký důvod.");
         else if (reason) post("/api/approve-fix", {id: m.id, to: m.recipient, reason})
           .then(ok => { if (ok) alert(`Povoleno. Úkol #${m.id} se spustí během pár sekund; průběh uvidíš v Provozu.`); });
-      }, "btn-primary");
+      }, m.state === "pending" || (m.last_error || "").startsWith("fix: waiting for the human") ? "btn-primary" : "");
     }
     if (m.state === "needs_review" && (m.last_error || "").startsWith("checkpoint:")) {
       add("Přesto navázat (jednou)", () => {

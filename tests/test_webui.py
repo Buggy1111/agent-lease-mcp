@@ -1256,9 +1256,10 @@ def test_task_actions_ui_regression_runs_in_ci():
 
 def test_overview_shows_what_waits_for_human_first_without_duplicate_policy_runs():
     """Michal 10. 12. („pěkné, ale chaotické“): „Čeká na tebe“ přímo na Přehledu, schválení výrazně,
-    kontrola kvality jen nejnovější běh na větev a ne znovu pro commit, který už člověk schválil."""
+    z čekajících kontrol kvality jen nejnovější na repo a větev; opakovaný zápis po neověřených testech není hlavní akce."""
     for needle in ('id="attnInline"', 'renderAttention(document.getElementById("attnInline"))', 'id="metricAttn"',
-                   "approved.has(r.commit_sha)", '"btn-primary"', '"btn-quiet"', 'id="opsCoord"', "function renderCoordinator()"):
+                   'r.policy_review_status !== "approved" && r.run_id).forEach', '"btn-primary"', 'startsWith("fix: waiting for the human") ? "btn-primary"',
+                   'p.state === "done"', "esc(TASK_ERROR(m.last_error)", '"btn-quiet"', 'id="opsCoord"', "function renderCoordinator()"):
         assert needle in PAGE_HTML, needle
     for gone in ('id="chartPanel"', 'id="recoList"', 'id="insightsList"', 'id="sourcesList"', 'id="metricAgents"'):
         assert gone not in PAGE_HTML, gone

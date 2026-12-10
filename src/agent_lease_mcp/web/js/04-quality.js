@@ -100,7 +100,8 @@ let qgFilter = "all", rvFilter = "you";
 const QG_OPEN = s => ["REVIEW", "SETUP_REQUIRED"].includes(s);
 function qgLatest() {
   const seen = new Set();
-  return (qgRecords || []).filter(r => !seen.has(r.repository) && seen.add(r.repository));
+  // Nejnovější běh na repo; navíc každý starší běh, který čeká jen na lidské schválení (review #117).
+  return (qgRecords || []).filter(r => (!seen.has(r.repository) && seen.add(r.repository)) || (r.policy_review_required && r.policy_review_status !== "approved"));
 }
 function renderQualityGate() {
   const latest = qgLatest(), all = latestReviewsAll || [];

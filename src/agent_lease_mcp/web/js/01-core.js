@@ -233,7 +233,7 @@ function openRoomTasks() { showView("room", {focus: false}); document.querySelec
 // ── „Čeká na tebe“: jedno místo pro všechno, co potřebuje člověka ──
 const TASK_ERROR = e => !e ? "" : e === "worker lease expired after start" ? "Běh na pozadí nedoběhl (most přestal hlásit průběh). Výsledek není jistý, proto se sám neopakuje."
   : e.startsWith("fix: waiting for the human") ? "Oprava čeká na tvé povolení zápisu. Použij tlačítko „Povolit zápis jednou“; „Zkusit znovu“ zápis nepovoluje."
-  : e === "fix: tests not verified" ? "Oprava proběhla, ale testy s ní neprošly. Nepovoluj ji znovu naslepo: nejdřív ať ji agent prověří a opraví."
+  : e === "fix: tests not verified" ? "Oprava proběhla, ale testy se s ní nepodařilo ověřit (neprošly, nebo chybí testovací příkaz). Další pokus povol jen vědomě, nejdřív ať ji agent prověří."
   : e.startsWith("quarantine") ? "Úkol zadržela bezpečnostní kontrola." : e.startsWith("fix:") ? "Oprava se zápisem do repozitáře čeká na tvé povolení."
   : e.startsWith("checkpoint:") ? "Pracovní složka se od uložení změnila." : e;
 function attentionItems() {
@@ -241,12 +241,11 @@ function attentionItems() {
   (latestReviewsAll || latestReviews || []).filter(r => r.state === "escalated").forEach(r => items.push({kind: "review", r}));
   const tasks = historyMessages().filter(m => (m.kind === "task" && ["needs_review", "failed", "dead_letter"].includes(m.state)) || (m.kind === "chat" && m.quarantine?.can_approve));
   tasks.forEach(m => items.push({kind: "task", m}));
-  // Jen nejnovější běh na repo a větev; commit, který člověk už schválil v jiném běhu, se znovu nenabízí.
-  const approved = new Set((qgRecords || []).filter(r => r.policy_review_status === "approved").map(r => r.commit_sha));
+  // Z běhů čekajících na schválení jen nejnovější na repo a větev (dřív se tentýž commit opakoval).
   const newest = new Map();
-  (qgRecords || []).forEach(r => { const k = r.repository + "@" + (r.branch || r.commit_sha); if (!newest.has(k) || newest.get(k).run_id < r.run_id) newest.set(k, r); });
-  [...newest.values()].filter(r => r.policy_review_required && r.policy_review_status !== "approved" && r.run_id && !approved.has(r.commit_sha))
-    .forEach(r => items.push({kind: "policy", r}));
+  (qgRecords || []).filter(r => r.policy_review_required && r.policy_review_status !== "approved" && r.run_id).forEach(r => {
+    const k = r.repository + "@" + (r.branch || r.commit_sha); if (!newest.has(k) || newest.get(k).run_id < r.run_id) newest.set(k, r); });
+  newest.forEach(r => items.push({kind: "policy", r}));
   const hidden = (latestBoard || []).reduce((s, b) => s + (b.needs_review || 0), 0) - tasks.filter(m => m.state === "needs_review").length;
   if (hidden > 0) items.push({kind: "more", n: hidden});
   return items;

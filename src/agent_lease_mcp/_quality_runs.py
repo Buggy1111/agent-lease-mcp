@@ -24,6 +24,13 @@ from .secret_scan import scan_diff
 from .workspace import commit_diff
 
 
+def _policy_approvable(run: dict) -> bool:
+    """Jediné místo s podmínkami lidského schválení: web i schvalovací volání se nerozejdou."""
+    return bool(run["policy_review_required"] and run["review_status"] == "approved"
+                and run["execution_status"] == "completed"
+                and all(c["status"] == "PASS" for c in run["checks"].values() if c["required"]))
+
+
 @dataclass(frozen=True)
 class MetricObservation:
     format: str
@@ -357,9 +364,7 @@ class QualityRunsMixin:
             if row is None or row["commit_sha"] != commit_sha:
                 raise ValueError("Approval must match the exact recorded run and commit")
             run = self._quality_public(con, row)
-            if (not run["policy_review_required"] or run["review_status"] != "approved"
-                    or any(c["required"] and c["status"] != "PASS" for c in run["checks"].values())
-                    or run["execution_status"] != "completed"):
+            if not _policy_approvable(run):
                 raise PermissionError("Required checks and independent B6 review must pass first")
             if run["policy_approval"] is None:
                 con.execute("INSERT INTO quality_policy_approvals VALUES(?,?,?,?)",
@@ -413,6 +418,19 @@ class QualityRunsMixin:
                                               "status": projected["overall_status"],
                                               "note": projected["commit_sha"]})
                 results.append(result)
+            # Běhy připravené k lidskému schválení nesmí zmizet jen proto, že po nich přišel
+            # novější pokus nebo běh jiné větve (review #117): pošli je zvlášť.
+            shown = [r["run_id"] for r in results]
+            pending = con.execute(
+                "SELECT q.* FROM quality_runs q LEFT JOIN quality_policy_approvals a ON a.run_id=q.id"
+                " WHERE a.run_id IS NULL" + (" AND q.repository=?" if args else "")
+                + " ORDER BY q.id DESC LIMIT 20", tuple(args),
+            ).fetchall()
+            for older in pending:
+                if older["id"] not in shown:
+                    projected = self._quality_public(con, older)
+                    if _policy_approvable(projected) and projected["policy_approval"] is None:
+                        results.append(projected)
             return results
 
     def quality_get(self, run_id: int) -> dict | None:
