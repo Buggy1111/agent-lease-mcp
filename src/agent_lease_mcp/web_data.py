@@ -169,7 +169,9 @@ def quarantine_report(store: Store, limit: int = 200) -> dict:
 
 def open_jobs(store: Store, limit: int = 300) -> list[dict]:
     """Provoz: úkoly na pozadí, které běží, čekají nebo potřebují zásah (zrušit / znovu / schválit)."""
-    return store.open_tasks(OPEN_JOB_STATES, limit=limit)
+    active = ("pending", "leased", "started")   # zvlášť, ať je stovky starých chyb nevytlačí z limitu
+    return (store.open_tasks(active, limit=500)
+            + store.open_tasks([s for s in OPEN_JOB_STATES if s not in active], limit=limit))
 
 
 def usage_report(store: Store, settings: Settings) -> dict:

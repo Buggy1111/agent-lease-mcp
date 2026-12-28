@@ -529,12 +529,12 @@ def make_handler(store: Store, settings: Settings, token: str, port: int):
             try:
                 message_id = int(data["id"])
                 recipient = str(data["to"]).strip()
-                not_before = float(data.get("not_before", 0))
+                not_before, accepted_at = float(data.get("not_before", 0)), data.get("accepted_at")
+                accepted_at = None if accepted_at is None else float(accepted_at)
             except (KeyError, TypeError, ValueError):
                 return self._reject(400, "retry needs a valid 'id' and 'to'")
-            if not recipient:
-                return self._reject(400, "retry needs a valid 'id' and 'to'")
-            if not store.retry(message_id, recipient, not_before=not_before):
+            if not (store.retry(message_id, recipient, not_before=not_before) if accepted_at is None
+                    else store.release_accepted(message_id, recipient, accepted_at)):
                 return self._reject(409, "task is not in a state that can be retried")
             self._json_response({"id": message_id, "state": "pending"})
 

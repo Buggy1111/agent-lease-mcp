@@ -294,12 +294,17 @@ def _first_wake(store, me: str) -> bool:
 def _deliver_wake(store, me: str, out) -> bool:
     """Vypíše zprávy včetně první budící (i za dávkou příjemek). False = mezitím je doručil jiný hook."""
     with _delivery_lock(store, me):
-        batch = store.undelivered(me, limit=500)
-        first = next((i for i, m in enumerate(batch) if wakes(m, me)), None)
-        if first is None and len(batch) < 500:
-            return False
-        messages = _screen(store, batch[:max(20, (first or 0) + 1)])
-        text = prompt_update(me, store.claims(), messages, store.awaiting_accept(me))
+        messages, first = [], None
+        while first is None:
+            batch = store.undelivered(me, limit=500, since_id=messages[-1]["id"] if messages else 0)
+            first = next((len(messages) + i for i, m in enumerate(batch) if wakes(m, me)), None)
+            messages += batch
+            if first is None and len(batch) < 500:
+                return False
+        messages = _screen(store, messages[:max(20, first + 1)])
+        # dlouhá řada příjemek by jen zahltila kontext; doručené jsou tím také
+        shown = messages if len(messages) <= 20 else [m for m in messages if not is_receipt(m)]
+        text = prompt_update(me, store.claims(), shown, store.awaiting_accept(me))
         print(text or f"[agent-lease] New message for `{me}` — check `inbox`.", file=out, flush=True)
         _confirm(store, me, messages)
     return True

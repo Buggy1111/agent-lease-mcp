@@ -145,8 +145,10 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
             raise ValueError
         # Dluh jednoho projektu nesmí omlouvat jiný: tabulka repozitáře má přednost před společnou hodnotou.
         limits = policy.get("repository_limits", {})
-        own = limits.get(repository, {})
-        if set(limits) - set(repositories) or set(own) - {"crap_accepted_review", "sast_accepted_review"}:
+        by_path = {str(Path(p).resolve()): own for p, own in limits.items()}
+        own = by_path.get(repository, {})
+        if (len(by_path) != len(limits) or set(by_path) - {str(Path(p).resolve()) for p in repositories}
+                or set(own) - {"crap_accepted_review", "sast_accepted_review"}):
             raise ValueError
         # Přijatý dluh CRAP (operátor): REVIEW jen když rizikových funkcí přibude (3. 12. 2026).
         crap_accepted = own.get("crap_accepted_review", policy.get("crap_accepted_review", 0))

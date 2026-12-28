@@ -655,10 +655,27 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
                     "UPDATE messages SET not_before=? WHERE id=?",
                     (not_before, message_id),
                 )
-                if actor is None:
+                if actor is None and state["state"] != "pending":
                     # Převzetí patří session, která už nemusí žít; jiná by úkol nikdy nedostala.
                     con.execute("UPDATE receipts SET accepted_at=NULL, owner=NULL "
                                 "WHERE message_id=? AND recipient=? AND by_lease=0", (message_id, recipient))
+        return bool(cur.rowcount)
+
+    def release_accepted(self, message_id: int, recipient: str, accepted_at: float) -> bool:
+        """
+        Člověk (jen web) uvolní úkol převzatý oknem, které už neběží. `accepted_at` je převzetí,
+        které viděl: novější převzetí ani mezitím spuštěný úkol se zastaralým tlačítkem nezruší.
+        """
+        with self._connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            cur = con.execute(
+                "UPDATE receipts SET accepted_at=NULL, owner=NULL "
+                "WHERE message_id=? AND recipient=? AND by_lease=0 AND accepted_at=? "
+                "AND EXISTS (SELECT 1 FROM deliveries d WHERE d.message_id=receipts.message_id "
+                "AND d.recipient=receipts.recipient AND d.state='pending')",
+                (message_id, recipient, accepted_at),
+            )
+        self._signal(recipient)
         return bool(cur.rowcount)
 
     def cancel(self, message_id: int, recipient: str, *, actor: str | None = None) -> bool:

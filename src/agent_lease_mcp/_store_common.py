@@ -25,7 +25,7 @@ BRIDGE_ACCEPT_NOTE = "bridge took the task, starting a headless run (read-only)"
 # u každé metody zvlášť; nesjednocovat LEFT a INNER JOIN.
 _MSG_COLS = ("m.*, d.state AS delivery_state, d.attempts, d.last_error, "
              "f.repo AS fix_repo, f.base_commit AS fix_base, f.allowed AS fix_allowed")
-_RECEIPT_COLS = "r.seen_at, r.accepted_at, r.note AS accept_note"
+_RECEIPT_COLS = "r.seen_at, r.accepted_at, r.by_lease, r.note AS accept_note"
 _FROM_MSG = ("FROM messages m LEFT JOIN deliveries d "
              "ON d.message_id=m.id AND d.recipient=m.recipient "
              # C1a: člověk musí vidět přesný rozsah opravy, kterou schvaluje (Nox, #13)
@@ -93,6 +93,10 @@ def _row_to_message(row: sqlite3.Row, now: float) -> dict:
         "fix": ({"repo": row["fix_repo"], "base_commit": row["fix_base"],
                  "allowed": json.loads(row["fix_allowed"])}
                 if "fix_repo" in keys and row["fix_repo"] else None),
+        # převzato oknem a nezačato: web podle toho nabídne uvolnění právě tohoto převzetí
+        **({"window_accepted_at": row["accepted_at"]}
+           if "by_lease" in keys and row["accepted_at"] and not row["by_lease"]
+           and row["kind"] == "task" and row["delivery_state"] == "pending" else {}),
     }
 
 

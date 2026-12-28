@@ -196,7 +196,11 @@ def test_repository_limits_override_the_shared_debt(fixture):  # noqa: F811
     path.write_text(shared + f'\n[repository_limits."{project}"]\ncrap_accepted_review=0\nsast_accepted_review=0\n')
     policy = load_policy(room.db_path, str(project))
     assert (policy["crap_accepted"], policy["sast_accepted"]) == (0, 0)
-    for bad in (f'[repository_limits."{project}"]\nsast_accepted_review=-1\n', f'[repository_limits."{project}"]\nother=1\n',
+    # koncové lomítko nesmí tiše vypnout sken (review #139)
+    path.write_text(path.read_text().replace(f'limits."{project}"', f'limits."{project}/"').replace("sast_accepted_review=68\n", ""))
+    assert load_policy(room.db_path, str(project))["sast_accepted"] == 0
+    for bad in (f'[repository_limits."{project}"]\n[repository_limits."{project}/"]\n',
+                f'[repository_limits."{project}"]\nsast_accepted_review=-1\n', f'[repository_limits."{project}"]\nother=1\n',
                 '[repository_limits."/not/listed"]\nsast_accepted_review=0\n'):
         path.write_text(shared + "\n" + bad)
         with pytest.raises(SetupRequired):

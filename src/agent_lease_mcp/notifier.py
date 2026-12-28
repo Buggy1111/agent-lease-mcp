@@ -15,6 +15,7 @@ událost se neoznačí jako odeslaná, takže se zkusí znovu.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import sys
@@ -77,12 +78,14 @@ def run_once(store, *, overdue_seconds: int, dry: bool, sender=send_telegram) ->
         if not (token and chat):
             print("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set (try --dry).", file=sys.stderr)
             return CONFIG_ERROR
-        if store.was_notified(key):
-            continue
-        # Značka až po odeslání: pád mezi tím upozornění zopakuje, ale nikdy nezahodí.
-        if sender(token, chat, text):
-            store.mark_notified(key)
-            sent += 1
+        with open(store.db_path.parent / "notify.lock", "a") as lock:  # druhý notifier počká a pak přeskočí
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if store.was_notified(key):
+                continue
+            # Značka až po odeslání: pád mezi tím upozornění zopakuje, ale nikdy nezahodí.
+            if sender(token, chat, text):
+                store.mark_notified(key)
+                sent += 1
     return sent
 
 

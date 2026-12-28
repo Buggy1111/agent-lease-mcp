@@ -26,6 +26,7 @@ def server(tmp_path, monkeypatch):
     from agent_lease_mcp import server
 
     importlib.reload(server)
+    monkeypatch.setattr(server, "_after_reply", lambda action, *args: action(*args))   # bez dvousekundové prodlevy
     return server
 
 
@@ -359,3 +360,21 @@ def test_reading_does_not_skip_enabled_jev_screening(server, monkeypatch):
     store.set_screen(mid, 0.1, None)
     server.inbox()
     assert store.undelivered("claude-code") == []
+
+
+def test_reply_is_confirmed_only_after_it_had_time_to_leave(tmp_path, monkeypatch):
+    """Review #139: klient, který se odpojí, ukončí server dřív a hook zprávu doručí znovu."""
+    import importlib
+
+    from agent_lease_mcp import server
+    monkeypatch.setenv("AGENT_LEASE_DB", str(tmp_path / "room.db"))
+    monkeypatch.setenv("AGENT_NAME", "claude-code")
+    importlib.reload(server)
+    monkeypatch.setattr(server, "CONFIRM_DELAY", 0.4)
+    server._store.send("codex", "claude-code", "ahoj", kind="chat")
+    server.inbox()
+    assert len(server._store.undelivered("claude-code")) == 1
+    deadline = time.monotonic() + 5
+    while server._store.undelivered("claude-code") and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert server._store.undelivered("claude-code") == []

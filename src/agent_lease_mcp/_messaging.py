@@ -150,12 +150,12 @@ class MessagingMixin:
                 con.execute(
                     "UPDATE deliveries SET state='succeeded', updated_at=? "
                     "WHERE message_id=? AND recipient=? AND state='pending' "
-                    "AND EXISTS (SELECT 1 FROM messages m WHERE m.id=message_id AND m.kind='task') "
+                    "AND EXISTS (SELECT 1 FROM messages m WHERE m.id=message_id AND m.kind='task' AND m.agent=?) "
                     "AND EXISTS (SELECT 1 FROM receipts r WHERE r.message_id=deliveries.message_id "
                     "AND r.recipient=deliveries.recipient AND r.accepted_at IS NOT NULL AND r.by_lease=0 AND r.owner=?) "
                     "AND NOT EXISTS (SELECT 1 FROM research_msgs x WHERE x.message_id=deliveries.message_id) "
                     "AND NOT EXISTS (SELECT 1 FROM fix_tasks f WHERE f.message_id=deliveries.message_id)",
-                    (now, reply_to, agent, owner),
+                    (now, reply_to, agent, recipient, owner),
                 )
         self._signal(recipient)
         return message_id
@@ -397,7 +397,7 @@ class MessagingMixin:
                 (agent, last_msg),
             )
 
-    def undelivered(self, agent: str, limit: int = 20) -> list[dict]:
+    def undelivered(self, agent: str, limit: int = 20, since_id: int = 0) -> list[dict]:
         """Vzkazy od ostatních, které tenhle agent ještě neviděl."""
         now = time.time()
         limit = _limit(limit)
@@ -408,7 +408,7 @@ class MessagingMixin:
                 # Vypršený chat už do živého kontextu nepatří (Nox, review #524).
                 "AND NOT (m.kind='chat' AND COALESCE(d.state, '')='expired') "
                 "ORDER BY m.id LIMIT ?",
-                (self.cursor(agent), agent, agent, limit),
+                (max(since_id, self.cursor(agent)), agent, agent, limit),
             ).fetchall()
         return [_row_to_message(row, now) for row in rows]
 

@@ -273,12 +273,13 @@ class TestRewake:
     def test_wake_text_contains_the_message_behind_receipts(self, db):
         store = self._store(db)
         orig = store.send("claude-code", "codex", "x", kind="chat")
-        for _ in range(25):
+        for _ in range(510):
             store.send("broker", "claude-code", f"✓ codex saw #{orig} (“x”)", kind="result",
                        reply_to=orig)
         store.send("codex", "claude-code", "skutečná zpráva", kind="chat")
         rc, text = self._wait(store)
-        assert rc == 2 and "skutečná zpráva" in text
+        assert rc == 2 and "skutečná zpráva" in text and "saw #" not in text
+        assert store.undelivered("claude-code") == []
 
     def test_slower_hook_cannot_move_the_cursor_back(self, db):
         store = self._store(db)

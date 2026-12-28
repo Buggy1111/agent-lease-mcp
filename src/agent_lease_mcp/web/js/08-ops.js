@@ -61,7 +61,7 @@ function renderOpsTasks() {
   const el = document.getElementById("opsTasks"); if (!el) return;
   const rows = openTasks(OPS_OPEN);
   document.getElementById("opsTasksCount").textContent = `(${rows.length})`;
-  const key = JSON.stringify(rows.map(m => [m.id, m.state, !!m.accepted, m.attempts, m.last_error, !!m.fix, runProgress(m)]));
+  const key = JSON.stringify(rows.map(m => [m.id, m.state, m.window_accepted_at, m.attempts, m.last_error, !!m.fix, runProgress(m)]));
   if (el._key === key) { el.querySelectorAll("time[data-ago]").forEach(t => t.textContent = when(Number(t.dataset.ago))); return; }   // jen čas, tlačítka zůstanou pod kurzorem
   el._key = key; el.innerHTML = "";
   if (!rows.length) { el.innerHTML = "<div class='empty'>Nic neběží a nic nečeká. Nový úkol se tu objeví hned, jak vznikne.</div>"; return; }

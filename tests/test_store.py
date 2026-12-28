@@ -613,9 +613,31 @@ def test_only_a_human_retry_releases_a_task_accepted_by_a_dead_session(store: St
     mid = store.send("michal", "codex", "úkol", kind="task")
     assert store.accept(mid, "codex", "beru", owner="mrtvá")
     assert store.retry(mid, "codex", actor="codex")
+    assert store.retry(mid, "codex")                  # obyčejné „znovu“ převzetí nebere
     assert store.lease_next("codex", skip_accepted=True) is None
-    assert store.retry(mid, "codex")
+    seen = store.inbox()[0]["window_accepted_at"]
+    assert store.release_accepted(mid, "codex", seen)
+    assert "window_accepted_at" not in store.inbox()[0]
+    assert store.accept(mid, "codex", "beru", owner="nová")
+    assert not store.release_accepted(mid, "codex", seen)          # zastaralé tlačítko
+    d = store.lease_next("codex", owner="nová", start=True)
+    with store._connect() as con:
+        at = con.execute("SELECT accepted_at FROM receipts WHERE message_id=?", (mid,)).fetchone()[0]
+    assert not store.release_accepted(mid, "codex", at)            # už běží
+    assert store.ack(mid, "codex", "needs_review", lease_token=d.lease_token)
+    assert not store.release_accepted(mid, "codex", at)            # nejistý pokus se neopakuje sám
+    assert store.retry(mid, "codex")                               # vědomé rozhodnutí člověka
     assert store.lease_next("codex", skip_accepted=True).message_id == mid
+
+
+def test_old_failures_do_not_push_an_active_task_out_of_the_overview(store: Store):
+    from agent_lease_mcp.web_data import open_jobs
+    active = store.send("michal", "codex", "čeká", kind="task")
+    for i in range(6):
+        store.send("michal", "codex", f"chyba {i}", kind="task")
+    with store._connect() as con:
+        con.execute("UPDATE deliveries SET state='failed' WHERE message_id<>?", (active,))
+    assert active in [j["id"] for j in open_jobs(store, limit=3)]
 
 
 def test_task_does_not_start_after_its_deadline(store: Store, monkeypatch):
@@ -645,6 +667,7 @@ def test_result_closes_a_task_accepted_in_a_window(store: Store):
     assert state(mid) == "pending"
     store.send("codex", "claude-code", "jiné okno", kind="result", reply_to=mid, owner="cizí")
     store.send("codex", "claude-code", "bez okna", kind="result", reply_to=mid)
+    store.send("codex", "michal", "jinému adresátovi", kind="result", reply_to=mid, owner="okno")
     assert state(mid) == "pending"
     store.send("codex", "claude-code", "hotovo", kind="result", reply_to=mid, owner="okno")
     assert state(mid) == "succeeded"

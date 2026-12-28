@@ -228,7 +228,7 @@ function renderMessage(m, {live = false} = {}) {
   const receipt = m.recipient && m.recipient !== "*" && k !== "result" && m.agent !== "broker"
     ? m.accepted ? tag("✓ převzal" + (m.accept_note ? ": " + m.accept_note : ""),"ok") : m.seen ? tag("viděl, zatím nepřevzal","work") : tag("ještě nedoručeno") : "";
   setHTMLIfChanged(div.querySelector(".delivery-meta"),state + (m.quarantine?.held ? tag("Zadrženo pro agenty", "warn") : receipt));
-  const actionsKey = JSON.stringify([m.state,m.recipient,m.last_error,m.quarantine,!!m.accepted]);
+  const actionsKey = JSON.stringify([m.state,m.recipient,m.last_error,m.quarantine,m.window_accepted_at]);
   if (div._actionsKey !== actionsKey) { div.querySelector(".actions")?.remove(); renderTaskActions(m,div); div._actionsKey = actionsKey; }
   if (fresh) {
     const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
@@ -299,8 +299,8 @@ Proč ji povolit? (zaznamená se)`);
     if (["failed", "needs_review", "dead_letter"].includes(m.state) && !awaitingFixApproval) {
       add("↻ Zkusit znovu", () => control("retry", m.id, m.recipient));
     }
-    if (m.state === "pending" && m.accepted) {
-      add("Uvolnit převzetí", () => { if (confirm(`Úkol #${m.id} si převzalo okno agenta, ale nezačalo ho. Uvolni ho jen tehdy, když to okno už neběží, jinak by se úkol mohl udělat dvakrát. Uvolnit?`)) control("retry", m.id, m.recipient); });
+    if (m.state === "pending" && m.window_accepted_at) {
+      add("Uvolnit převzetí", () => { if (confirm(`Úkol #${m.id} si převzalo okno agenta, ale nezačalo ho. Uvolni ho jen tehdy, když to okno už neběží, jinak by se úkol mohl udělat dvakrát. Uvolnit?`)) post("/api/retry", {id: m.id, to: m.recipient, accepted_at: m.window_accepted_at}); });
     }
     if (actions.childElementCount) div.appendChild(actions);
   }

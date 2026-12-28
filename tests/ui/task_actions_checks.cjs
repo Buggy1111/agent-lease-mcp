@@ -64,8 +64,9 @@ assert(actions({last_error: 'fix: operator policy does not allow this repository
 assert(actions({state: 'pending', last_error: ''}).some(b => b.textContent === 'Povolit zápis jednou'));
 const taken = {state: 'pending', last_error: '', fix: null};
 assert(!actions(taken).some(b => b.textContent === 'Uvolnit převzetí'));
-actions({...taken, accepted: true}).find(b => b.textContent === 'Uvolnit převzetí').onclick();
-assert.equal(controls.at(-1)[0], 'retry');
+actions({...taken, window_accepted_at: 12.5}).find(b => b.textContent === 'Uvolnit převzetí').onclick();
+assert.equal(posts.at(-1)[0], '/api/retry');
+assert.equal(posts.at(-1)[1].accepted_at, 12.5);
 // Otevřený úkol starší než načtená historie musí zůstat v přehledu; novější stav z historie má přednost.
 context.historyMessages = () => [{id: 7, kind: 'task', recipient: 'codex', state: 'succeeded'}];
 vm.runInContext('var opsJobs = [{id: 3, state: "pending"}, {id: 7, state: "started"}];', context);

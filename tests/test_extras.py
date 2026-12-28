@@ -313,3 +313,22 @@ def test_board_unseen_counts_only_messages_nobody_read(store: Store):
     store.mark_seen("codex", [store.send("michal", "codex", "viděno", kind="chat")])
     row = next(r for r in store.board() if r["agent"] == "codex")
     assert row["queued"] == 2 and row["unseen"] == 1
+
+
+def test_two_notifiers_send_one_alert(store: Store, monkeypatch):
+    import threading
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    store.record("codex", "limit", "", "limit")
+    sent: list[str] = []
+
+    def slow(_t, _c, text):
+        time.sleep(0.3)
+        sent.append(text)
+        return True
+
+    threads = [threading.Thread(target=run_once, args=(store,),
+                                kwargs={"overdue_seconds": 9999, "dry": False, "sender": slow}) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(10) for t in threads]
+    assert len(sent) == 1
