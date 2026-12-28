@@ -607,3 +607,24 @@ def test_prune_removes_receipts_and_screens_too(tmp_path):
             assert con.execute(f"SELECT COUNT(*) FROM {table} WHERE message_id=?", (mid,)).fetchone()[0] == 0
     with pytest.raises(ValueError):
         st.prune(-1)
+
+
+def test_only_a_human_retry_releases_a_task_accepted_by_a_dead_session(store: Store):
+    mid = store.send("michal", "codex", "úkol", kind="task")
+    assert store.accept(mid, "codex", "beru", owner="mrtvá")
+    assert store.retry(mid, "codex", actor="codex")
+    assert store.lease_next("codex", skip_accepted=True) is None
+    assert store.retry(mid, "codex")
+    assert store.lease_next("codex", skip_accepted=True).message_id == mid
+
+
+def test_task_does_not_start_after_its_deadline(store: Store, monkeypatch):
+    now = time.time()
+    mid = store.send("michal", "codex", "do minuty", kind="task", expires_at=now + 60)
+    d = store.lease_next("codex", lease_seconds=300)
+    monkeypatch.setattr(time, "time", lambda: now + 61)
+    assert not store.ack(mid, "codex", "started", lease_token=d.lease_token)
+    monkeypatch.setattr(time, "time", lambda: now + 400)
+    store.reconcile()
+    store.reconcile()
+    assert store.outcome(mid, viewer="michal")["state"] == "expired"

@@ -52,13 +52,16 @@ function runProgress(m) {   // TODO 5: průběžné hlášení mostu u běžíc�
   const seen = p.seen_seconds_ago || 0;
   return `Běží ${ttl(+r[1] + seen)}${r[2] != null ? ` · naposledy aktivní ${ago(+r[2] + seen)}` : ""} · most se ozval ${ago(seen)}`;
 }
-function renderOpsTasks() {
-  const el = document.getElementById("opsTasks"); if (!el) return;
+function openTasks(states) {
   const byId = new Map(opsJobs.map(j => [j.id, j]));
   historyMessages().filter(m => m.kind === "task" && m.recipient && m.state).forEach(m => byId.set(m.id, m));
-  const rows = [...byId.values()].filter(m => OPS_OPEN.includes(m.state)).sort((a, b) => b.id - a.id);
+  return [...byId.values()].filter(m => states.includes(m.state)).sort((a, b) => b.id - a.id);
+}
+function renderOpsTasks() {
+  const el = document.getElementById("opsTasks"); if (!el) return;
+  const rows = openTasks(OPS_OPEN);
   document.getElementById("opsTasksCount").textContent = `(${rows.length})`;
-  const key = JSON.stringify(rows.map(m => [m.id, m.state, m.attempts, m.last_error, !!m.fix, runProgress(m)]));
+  const key = JSON.stringify(rows.map(m => [m.id, m.state, !!m.accepted, m.attempts, m.last_error, !!m.fix, runProgress(m)]));
   if (el._key === key) { el.querySelectorAll("time[data-ago]").forEach(t => t.textContent = when(Number(t.dataset.ago))); return; }   // jen čas, tlačítka zůstanou pod kurzorem
   el._key = key; el.innerHTML = "";
   if (!rows.length) { el.innerHTML = "<div class='empty'>Nic neběží a nic nečeká. Nový úkol se tu objeví hned, jak vznikne.</div>"; return; }

@@ -264,7 +264,7 @@ class AvailabilityMixin:
         with self._connect() as con:
             rows = con.execute(
                 "SELECT d.recipient, d.state, d.message_id, m.text, m.agent AS sender, "
-                "m.sent_at, r.accepted_at FROM deliveries d JOIN messages m ON m.id=d.message_id "
+                "m.sent_at, r.accepted_at, r.seen_at FROM deliveries d JOIN messages m ON m.id=d.message_id "
                 "LEFT JOIN receipts r ON r.message_id=d.message_id AND r.recipient=d.recipient "
                 f"WHERE d.state IN {sql_in(UNFINISHED_TASK)} "
                 "AND m.kind IN ('task','chat','control') ORDER BY d.message_id"
@@ -322,6 +322,7 @@ class AvailabilityMixin:
                             "from": active["sender"]} if active else None),
                 "queued": sum(r["state"] == "pending" for r in mine),
                 "unaccepted": sum(r["state"] == "pending" and not r["accepted_at"] for r in mine),
+                "unseen": sum(r["state"] == "pending" and not r["seen_at"] for r in mine),
                 "needs_review": sum(r["state"] == "needs_review" for r in mine),
                 "oldest_wait_s": int(now - min((r["sent_at"] for r in mine
                                                 if r["state"] == "pending"), default=now)),

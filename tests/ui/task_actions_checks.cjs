@@ -62,5 +62,14 @@ assert.equal(controls.length, 3);
 assert(actions({last_error: 'fix: operator policy does not allow this repository or agent'})
   .some(b => b.textContent === '↻ Zkusit znovu'));
 assert(actions({state: 'pending', last_error: ''}).some(b => b.textContent === 'Povolit zápis jednou'));
+const taken = {state: 'pending', last_error: '', fix: null};
+assert(!actions(taken).some(b => b.textContent === 'Uvolnit převzetí'));
+actions({...taken, accepted: true}).find(b => b.textContent === 'Uvolnit převzetí').onclick();
+assert.equal(controls.at(-1)[0], 'retry');
+// Otevřený úkol starší než načtená historie musí zůstat v přehledu; novější stav z historie má přednost.
+context.historyMessages = () => [{id: 7, kind: 'task', recipient: 'codex', state: 'succeeded'}];
+vm.runInContext('var opsJobs = [{id: 3, state: "pending"}, {id: 7, state: "started"}];', context);
+vm.runInContext(source.slice(source.indexOf('function openTasks('), source.indexOf('function renderOpsTasks(')), context);
+assert.equal(context.openTasks(['pending', 'started']).map(m => m.id).join(), '3');
 console.log('PASS: write approval has its own action; retry remains available for failures; run progress shown');
 })().catch(err => { console.error(err); process.exit(1); });

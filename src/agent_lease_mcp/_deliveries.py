@@ -403,9 +403,11 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
                                              or self._task_over(con, message_id, recipient)):
                 return False
             if state_value == "started":
-                att = con.execute("SELECT d.attempts, m.agent FROM deliveries d JOIN messages m "
+                att = con.execute("SELECT d.attempts, m.agent, m.expires_at FROM deliveries d JOIN messages m "
                                   "ON m.id=d.message_id WHERE d.message_id=? AND d.recipient=?",
                                   (message_id, recipient)).fetchone()
+                if att["expires_at"] is not None and att["expires_at"] <= time.time():
+                    return False  # termín uplynul až po převzetí; lease propadne a úkol skončí jako expired
                 if self._checkpoint_hold(con, message_id, recipient, att["attempts"], workspace,
                                          att["agent"], time.time(), held_state=current):
                     return False
@@ -653,6 +655,10 @@ class DeliveriesMixin(DeliveryCheckpointsMixin, DeliveryQuarantineMixin):
                     "UPDATE messages SET not_before=? WHERE id=?",
                     (not_before, message_id),
                 )
+                if actor is None:
+                    # Převzetí patří session, která už nemusí žít; jiná by úkol nikdy nedostala.
+                    con.execute("UPDATE receipts SET accepted_at=NULL, owner=NULL "
+                                "WHERE message_id=? AND recipient=? AND by_lease=0", (message_id, recipient))
         return bool(cur.rowcount)
 
     def cancel(self, message_id: int, recipient: str, *, actor: str | None = None) -> bool:

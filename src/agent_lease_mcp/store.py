@@ -501,9 +501,9 @@ class Store(ClaimsMixin, MessagingMixin, AvailabilityMixin, DeliveriesMixin, Rev
             return bool(con.execute("INSERT OR IGNORE INTO notified(key, at) VALUES(?,?)",
                                     (key, time.time())).rowcount)
 
-    def unmark_notified(self, key: str) -> None:
+    def was_notified(self, key: str) -> bool:
         with self._connect() as con:
-            con.execute("DELETE FROM notified WHERE key=?", (key,))
+            return con.execute("SELECT 1 FROM notified WHERE key=?", (key,)).fetchone() is not None
 
 
     def recent_audit(self, actions: tuple[str, ...], since_id: int = 0, limit: int = 50) -> list[dict]:

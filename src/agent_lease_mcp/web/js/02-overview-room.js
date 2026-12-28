@@ -1,18 +1,17 @@
 // ── Přehled podle předlohy 02: jen skutečná data ──
 let latestReviewsAll = null, dashResearch = null, dashKnowledge = null;
 function loadDashData() {
+  fetch("/api/jobs").then(r => r.ok ? r.json() : null).then(d => { if (d) { opsJobs = d.jobs; renderDash(); } }).catch(() => {});
   fetch("/api/research").then(r => r.ok ? r.json() : null).then(d => { if (d) { dashResearch = d.research || []; renderDash(); } }).catch(() => {});
   fetch("/api/knowledge").then(r => r.ok ? r.json() : null).then(d => { if (d) { dashKnowledge = d.entries || []; renderDash(); } }).catch(() => {});
 }
 setInterval(() => { if (!document.hidden && currentView === "overview") loadDashData(); }, 15000);
 function renderDash() {
-  const tasks = historyMessages().filter(m => m.kind === "task");
-  const OPEN = ["pending", "leased", "started", "accepted", "unread"];
-  setMetric("metricRunning", tasks.filter(m => OPEN.includes(m.state || "pending")).length);
+  const tasks = openTasks(["pending", "leased", "started"]);   // i starší než posledních 200 zpráv
+  setMetric("metricRunning", tasks.length);
   setMetric("metricQueued", dashResearch === null ? "—" : dashResearch.filter(r => ["running", "synthesizing"].includes(r.state)).length);
-  // aktivní úkoly: otevřené úkoly v načtené historii, se štítkem adresáta
-  const open = tasks.filter(m => ["pending", "leased", "started", "accepted", "unread"].includes(m.state || "pending")).slice(-6).reverse();
-  document.getElementById("tasksCount").textContent = `(${tasks.filter(m => ["pending", "leased", "started", "accepted", "unread"].includes(m.state || "pending")).length})`;
+  const open = tasks.slice(0, 6);
+  document.getElementById("tasksCount").textContent = `(${tasks.length})`;
   setHTMLIfChanged(document.getElementById("tasksList"), open.length ? open.map(m => {
     const who = m.recipient === "claude-code" ? ["Ada", "ada"] : m.recipient === "codex" ? ["Nox", "nox"] : [nameOf(m.recipient), "other"];
     return `<li class="task-row"><span class="box ${m.state === "started" ? "run" : ""}" aria-hidden="true"></span><span class="task-text" title="${esc(m.text)}">${esc((m.text || "").split(String.fromCharCode(10))[0].slice(0, 90))}</span><span class="who-badge ${who[1]}">${esc(who[0])}</span></li>`;
@@ -229,7 +228,7 @@ function renderMessage(m, {live = false} = {}) {
   const receipt = m.recipient && m.recipient !== "*" && k !== "result" && m.agent !== "broker"
     ? m.accepted ? tag("✓ převzal" + (m.accept_note ? ": " + m.accept_note : ""),"ok") : m.seen ? tag("viděl, zatím nepřevzal","work") : tag("ještě nedoručeno") : "";
   setHTMLIfChanged(div.querySelector(".delivery-meta"),state + (m.quarantine?.held ? tag("Zadrženo pro agenty", "warn") : receipt));
-  const actionsKey = JSON.stringify([m.state,m.recipient,m.last_error,m.quarantine]);
+  const actionsKey = JSON.stringify([m.state,m.recipient,m.last_error,m.quarantine,!!m.accepted]);
   if (div._actionsKey !== actionsKey) { div.querySelector(".actions")?.remove(); renderTaskActions(m,div); div._actionsKey = actionsKey; }
   if (fresh) {
     const stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
@@ -299,6 +298,9 @@ Proč ji povolit? (zaznamená se)`);
     }
     if (["failed", "needs_review", "dead_letter"].includes(m.state) && !awaitingFixApproval) {
       add("↻ Zkusit znovu", () => control("retry", m.id, m.recipient));
+    }
+    if (m.state === "pending" && m.accepted) {
+      add("Uvolnit převzetí", () => { if (confirm(`Úkol #${m.id} si převzalo okno agenta, ale nezačalo ho. Uvolni ho jen tehdy, když to okno už neběží, jinak by se úkol mohl udělat dvakrát. Uvolnit?`)) control("retry", m.id, m.recipient); });
     }
     if (actions.childElementCount) div.appendChild(actions);
   }

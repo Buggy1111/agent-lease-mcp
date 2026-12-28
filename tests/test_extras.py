@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from agent_lease_mcp.config import Settings, parse_fallbacks
-from agent_lease_mcp.notifier import collect, run_once
+from agent_lease_mcp.notifier import CONFIG_ERROR, collect, run_once
 from agent_lease_mcp.simulate import run_simulation
 from agent_lease_mcp.store import Store
 
@@ -99,7 +99,7 @@ def test_notifier_collects_quarantine_and_review(store: Store):
 def test_notifier_without_token_is_a_clear_error(store: Store, monkeypatch):
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     store.send("michal", "codex", "x", kind="task")
-    assert run_once(store, overdue_seconds=0, dry=False) == 2
+    assert run_once(store, overdue_seconds=0, dry=False) == CONFIG_ERROR
 
 
 def test_doctor_codex_wake_reports_named_session_and_service(tmp_path, monkeypatch, capsys):
@@ -270,3 +270,46 @@ def test_doctor_checks_guard_matcher(tmp_path, monkeypatch, capsys, matcher, sta
     assert check["status"] == status
     if status == "failure":
         assert check["missing_tools"] == ["MultiEdit", "Bash"]
+
+
+def test_notifier_is_not_stuck_on_the_first_fifty_events(store: Store, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    store.record("codex", "limit", "", "starý")
+    with store._connect() as con:
+        con.execute("UPDATE audit SET at=at-90000")
+    for i in range(201):
+        store.record("codex", "limit", "", f"událost {i}")
+    sent: list[str] = []
+    assert run_once(store, overdue_seconds=9999, dry=False,
+                    sender=lambda t, c, text: sent.append(text) or True) == 201
+    assert any("událost 200" in t for t in sent) and not any("starý" in t for t in sent)
+
+
+def test_notifier_crash_while_sending_repeats_the_alert(store: Store, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "c")
+    store.record("codex", "limit", "", "limit")
+
+    def crash(*_):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_once(store, overdue_seconds=9999, dry=False, sender=crash)
+    assert run_once(store, overdue_seconds=9999, dry=False, sender=lambda *a: True) == 1
+
+
+def test_notifier_exit_code_two_only_for_missing_configuration(store: Store, monkeypatch):
+    from agent_lease_mcp import notifier
+    monkeypatch.setattr(notifier, "open_store", lambda _s: store)
+    monkeypatch.setattr(notifier, "run_once", lambda *a, **k: 2)
+    assert notifier.main([]) == 0
+    monkeypatch.setattr(notifier, "run_once", lambda *a, **k: notifier.CONFIG_ERROR)
+    assert notifier.main([]) == 2
+
+
+def test_board_unseen_counts_only_messages_nobody_read(store: Store):
+    store.send("michal", "codex", "neviděno", kind="chat")
+    store.mark_seen("codex", [store.send("michal", "codex", "viděno", kind="chat")])
+    row = next(r for r in store.board() if r["agent"] == "codex")
+    assert row["queued"] == 2 and row["unseen"] == 1

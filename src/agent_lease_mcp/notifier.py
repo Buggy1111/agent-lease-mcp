@@ -27,15 +27,23 @@ from .broker import open_store
 from .config import Settings, human_name
 from .hygiene import redact
 
+AUDIT_WINDOW_SECONDS = 86400  # po delším výpadku neposílat týdny staré limity
+CONFIG_ERROR = -1
+
 
 def collect(store, *, overdue_seconds: int = 300) -> list[tuple[str, str]]:
     """(klíč, text) čekajících upozornění. Čistě čtení + dedupe tabulka."""
     out: list[tuple[str, str]] = []
+    events: list[dict] = []
     for m in store.overdue(overdue_seconds):
         text = (f"⏳ {m['to']} has not acknowledged #{m['id']} for {m['waiting_seconds'] // 60} min "
                 f"from {m['from']} ({m['problem']}): {m['text'][:80]}")
         out.append((f"overdue:{m['id']}", text))
-    for a in store.recent_audit(("failover", "limit")):
+    since = 0
+    while batch := store.recent_audit(("failover", "limit"), since_id=since, limit=200):
+        since = batch[-1]["id"]
+        events += [a for a in batch if a["at"] >= time.time() - AUDIT_WINDOW_SECONDS]
+    for a in events:
         icon = "↪" if a["action"] == "failover" else "⏸"
         out.append((f"audit:{a['id']}", f"{icon} {a['agent']}: {a['action']} {a['detail']}"))
     human = human_name(store.db_path)
@@ -68,14 +76,13 @@ def run_once(store, *, overdue_seconds: int, dry: bool, sender=send_telegram) ->
             continue
         if not (token and chat):
             print("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set (try --dry).", file=sys.stderr)
-            return 2
-        if not store.mark_notified(key):
-            continue  # už odesláno
+            return CONFIG_ERROR
+        if store.was_notified(key):
+            continue
+        # Značka až po odeslání: pád mezi tím upozornění zopakuje, ale nikdy nezahodí.
         if sender(token, chat, text):
+            store.mark_notified(key)
             sent += 1
-        else:
-            # nepovedlo se → ať se zkusí příště (klíč odznačíme přímým smazáním)
-            store.unmark_notified(key)
     return sent
 
 
@@ -88,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     store = open_store(Settings.from_env())
     if not args.loop:
         res = run_once(store, overdue_seconds=args.overdue, dry=args.dry)
-        return res if res == 2 else 0
+        return 2 if res == CONFIG_ERROR else 0
     while True:
         run_once(store, overdue_seconds=args.overdue, dry=args.dry)
         time.sleep(60)

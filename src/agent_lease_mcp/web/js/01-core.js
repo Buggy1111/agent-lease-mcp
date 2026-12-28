@@ -221,7 +221,7 @@ function renderWork() {
   const attention = attentionItems().reduce((s, i) => s + (i.kind === "more" ? i.n : 1), 0);
   const rows = [["ok", "Dokončeno", tasks.filter(m => m.state === "succeeded").length, "úkoly v načtené historii"],
                 ["work", "Probíhá", board.filter(b => b.active).length, "právě běžící úkoly"],
-                ["wait", "Nepřečteno agenty", board.reduce((s, b) => s + (b.queued || 0), 0), "nepřevzaté doručenky ve frontě agentů (zprávy i úkoly)"],
+                ["wait", "Nepřečteno agenty", board.reduce((s, b) => s + (b.unseen || 0), 0), "zprávy a úkoly, které agent ještě neviděl"],
                 ["warn", "Vyžaduje pozornost", attention, "ke kontrole a review čekající na tebe"]];
   setHTMLIfChanged(document.getElementById("workList"), rows.map(([cls, label, n, hint]) =>
     `<li class="work work-${cls}" title="${esc(hint)}"><span class="work-ic" aria-hidden="true"></span><span>${label}</span><b>${latestBoard === null && cls !== "ok" ? "—" : n}</b></li>`).join(""));
