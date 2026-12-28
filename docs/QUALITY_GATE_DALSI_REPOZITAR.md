@@ -46,6 +46,15 @@ V `~/.agent-lease/quality-runner.toml` (0600):
 
 Bez toho `quality check` odmítne běh (fail-closed).
 
+Přijatý dluh se dá nastavit pro každý repozitář zvlášť; tabulka má přednost před společnou hodnotou nahoře.
+Nový projekt má začínat na nule, jinak zdědí dluh Agent Lease:
+
+```toml
+[repository_limits."/cesta/k/repu"]
+crap_accepted_review = 0
+sast_accepted_review = 0
+```
+
 ## 4. Ruční kontrola
 
 ```

@@ -1258,7 +1258,7 @@ def test_overview_shows_what_waits_for_human_first_without_duplicate_policy_runs
     """Michal 10. 12. („pěkné, ale chaotické“): „Čeká na tebe“ přímo na Přehledu, schválení výrazně,
     z čekajících kontrol kvality jen nejnovější na repo a větev; opakovaný zápis po neověřených testech není hlavní akce."""
     for needle in ('id="attnInline"', 'renderAttention(document.getElementById("attnInline"))', 'id="metricAttn"',
-                   'r.policy_review_status !== "approved" && r.run_id).forEach', '"btn-primary"', 'startsWith("fix: waiting for the human") ? "btn-primary"',
+                   'r.policy_approvable && r.run_id).forEach', 'class="btn btn-primary"', 'startsWith("fix: waiting for the human") ? "btn-primary"',
                    'p.state === "done"', "esc(TASK_ERROR(m.last_error)", '"btn-quiet"', 'id="opsCoord"', "function renderCoordinator()"):
         assert needle in PAGE_HTML, needle
     for gone in ('id="chartPanel"', 'id="recoList"', 'id="insightsList"', 'id="sourcesList"', 'id="metricAgents"'):
@@ -1267,7 +1267,8 @@ def test_overview_shows_what_waits_for_human_first_without_duplicate_policy_runs
 
 
 def test_attention_prefers_approvable_run_over_newer_fail_behaviour():
-    """Review #117 kolo 2 (chování): novější FAIL se schváleným B6 na stejné větvi nezastíní schvalitelný běh."""
+    """Review #117 kolo 2 (chování): novější FAIL se schváleným B6 na stejné větvi nezastíní schvalitelný běh.
+    28. 12.: běh, který schválit nejde (větev c), na člověka nečeká a do seznamu nepatří."""
     import shutil
     import subprocess
     if not shutil.which("node"):
@@ -1284,4 +1285,4 @@ const qgRecords = [{run}, run_id: 9, policy_approvable: false}}, {run}, run_id: 
 console.log(JSON.stringify(attentionItems().map(i => i.r.run_id)));
 """
     out = subprocess.run(["node", "-e", harness], capture_output=True, text=True, timeout=20, check=False)
-    assert out.stdout.strip() == "[5,2]", out.stdout + out.stderr
+    assert out.stdout.strip() == "[5]", out.stdout + out.stderr

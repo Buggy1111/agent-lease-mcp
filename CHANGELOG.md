@@ -19,6 +19,18 @@
 
 ### Fixed
 
+- The broker heals a database that an old client switched to WAL (14–16 December 2026 the room
+  was down for two days) and records it in the history. Service units no longer give up after a
+  burst of failed starts.
+- Hooks deliver each message once: one delivering hook per agent, the cursor never moves back, and
+  it moves only after the text was written out. Reading through `inbox`/`wait` counts as delivered.
+- A wake-up always shows the message that caused it, even behind a run of automatic receipts.
+- A `result` reply from the recipient closes a task accepted in a window; a human can release one
+  whose window died ("Uvolnit převzetí"). A task no longer starts after its deadline.
+- Notifications are not stuck on the first 50 events and survive a crash while sending.
+- Web: older open tasks stay on the overview, "Nepřečteno agenty" counts unseen messages only and
+  "Čeká na tebe" lists only what the human can act on.
+- Quality Gate: accepted CRAP/Bandit debt can be set per repository (`repository_limits`).
 - Preserve SQLite busy/locked errors across the broker boundary so the bridge
   can back off without replaying a request. Other database errors remain errors.
 
