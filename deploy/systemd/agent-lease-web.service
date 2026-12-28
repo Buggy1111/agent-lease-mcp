@@ -1,6 +1,8 @@
 [Unit]
 Description=agent-lease web (jen loopback, http://localhost:8765; přihlášení: agent-lease web-login)
 After=agent-lease-broker.service
+# Výchozí limit (5 startů za 10 s) by službu po krátké závadě vypnul natrvalo (16. 12. 2026).
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=-%h/.config/agent-lease/environment

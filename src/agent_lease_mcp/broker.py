@@ -29,13 +29,14 @@ from pathlib import Path
 from .config import Settings
 from .models import Claim, ClaimResult, Delivery, DeliveryState, MessageKind
 from .policy import normalize_path
+from .sqlite_migrate import heal
 from .store import Store
 
 METHODS = frozenset({
     "claim", "release", "release_all", "release_session", "release_bridge_run", "holder_of", "claims", "edit_gate", "heartbeat", "peers",
     "say", "send", "inbox", "latest_messages", "record", "cursor", "set_cursor", "undelivered",
     "jobs", "addressed", "worker_activation", "lease_next", "ack", "retry", "cancel", "history", "mark_seen",
-    "accept", "awaiting_accept", "report_limit", "mark_notified", "unmark_notified", "needs_review_list", "recent_audit", "board", "clear_limit", "limits", "is_available",
+    "accept", "awaiting_accept", "report_limit", "mark_notified", "was_notified", "needs_review_list", "recent_audit", "board", "clear_limit", "limits", "is_available",
     "failover_activation", "failover_sweep", "get_screen", "overdue", "extend_lease", "signal_mtime",
     "report_provider_state", "provider_state", "provider_states", "clear_provider_state",
     "task_summary", "activation_status", "outcome", "complete", "holds", "defer", "quarantine_approved", "checkpoint_resume_approved", "paused", "pause",
@@ -186,8 +187,11 @@ class _Handler(socketserver.StreamRequestHandler):
                 self._reply({"ok": False, "error": "RuntimeError", "message": str(exc)})
 
     def _reply(self, payload: dict) -> None:
-        self.wfile.write((json.dumps(payload, ensure_ascii=False) + "\n").encode())
-        self.wfile.flush()
+        try:
+            self.wfile.write((json.dumps(payload, ensure_ascii=False) + "\n").encode())
+            self.wfile.flush()
+        except ConnectionError:
+            pass  # klient odešel dřív (ukončený hook); výsledek v DB platí
 
 
 class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -203,6 +207,12 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             worker.close()
 
 
+def _report_heal(store: Store) -> None:
+    text = "database was in WAL mode (old agent-lease client?), switched back to DELETE"
+    print(f"journal: {text}", file=sys.stderr, flush=True)
+    store.record("broker", "journal-heal", "", text)
+
+
 def serve(settings: Settings, path: Path | None = None) -> _Server:
     path = path or default_socket_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -211,7 +221,11 @@ def serve(settings: Settings, path: Path | None = None) -> _Server:
         if ping(path):
             raise RuntimeError(f"broker already running on {path}")
         path.unlink()
-    handler = type("Handler", (_Handler,), {"store": Store(settings=settings)})
+    healed = heal(settings.db_path)
+    store = Store(settings=settings)
+    if healed:
+        _report_heal(store)
+    handler = type("Handler", (_Handler,), {"store": store})
     old = os.umask(0o177)  # socket vznikne rovnou 0600
     try:
         server = _Server(str(path), handler)
@@ -379,6 +393,11 @@ def main(argv: list[str] | None = None) -> int:
         import time as _t
         while True:
             _t.sleep(15)
+            try:  # 14. 12. 2026: starý klient přepnul DB do WAL a místnost dva dny stála
+                if heal(settings.db_path):
+                    _report_heal(store)
+            except Exception as exc:  # noqa: BLE001 — obsazená DB: zkusí se za 15 s
+                print(f"journal: {exc}", file=sys.stderr)
             try:
                 store.failover_sweep()
             except Exception as exc:  # noqa: BLE001 — sweep nesmí shodit broker

@@ -3,6 +3,8 @@
 Description=agent-lease bridge pro %i
 After=agent-lease-broker.service
 Wants=agent-lease-broker.service
+# Výchozí limit (5 startů za 10 s) by službu po krátké závadě vypnul natrvalo (16. 12. 2026).
+StartLimitIntervalSec=0
 
 [Service]
 Environment=AGENT_NAME=%i-bridge

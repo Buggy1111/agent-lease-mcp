@@ -522,3 +522,58 @@ def test_review_state_machine_over_broker_and_human_methods_refused(broker, tmp_
             s.sendall(json.dumps({"method": method, "args": ["michal", review["id"], "x"]}).encode() + b"\n")
             reply = json.loads(s.makefile().readline())
         assert reply["ok"] is False and reply["error"] == "PermissionError"
+
+
+def _to_wal(db: Path) -> None:
+    con = sqlite3.connect(db)
+    assert con.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    con.execute("CREATE TABLE IF NOT EXISTS old_client(id INTEGER)")
+    con.execute("INSERT INTO old_client VALUES (42)")
+    con.commit()
+    con.close()
+
+
+def test_broker_start_heals_database_left_in_wal(tmp_path):
+    """14.–16. 12. 2026: starý klient přepnul DB do WAL a broker už nenaběhl."""
+    settings = Settings(tmp_path / "room.db", "codex", 1800)
+    server = serve(settings, tmp_path / "a.sock")
+    server.RequestHandlerClass.store.send("michal", "codex", "zůstane", kind="task")
+    server.server_close()
+    _to_wal(settings.db_path)
+    server = serve(settings, tmp_path / "b.sock")
+    try:
+        store = server.RequestHandlerClass.store
+        assert store.inbox()[0]["text"] == "zůstane"
+        assert store.recent_audit(("journal-heal",))
+        with store._connect() as con:
+            assert con.execute("SELECT id FROM old_client").fetchone()[0] == 42
+    finally:
+        server.server_close()
+
+
+def test_heal_waits_while_the_old_client_is_connected(tmp_path):
+    from agent_lease_mcp.sqlite_migrate import heal
+
+    db = tmp_path / "room.db"
+    assert heal(db) is False
+    _to_wal(db)
+    old = sqlite3.connect(db)
+    old.execute("SELECT * FROM old_client").fetchall()
+    with pytest.raises(sqlite3.OperationalError, match="locked"):
+        heal(db)
+    old.close()
+    assert heal(db) is True
+    assert heal(db) is False
+
+
+def test_client_leaving_early_does_not_break_the_broker(broker, capfd):
+    import socket
+    _, sock = broker
+    for _ in range(20):
+        s = socket.socket(socket.AF_UNIX)
+        s.connect(str(sock))
+        s.sendall(b'{"method":"peers"}\n' * 3)
+        s.close()
+    time.sleep(0.5)
+    assert ping(sock)
+    assert "Traceback" not in capfd.readouterr().err

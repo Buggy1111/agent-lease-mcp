@@ -22,6 +22,23 @@ def migrate(db: Path) -> None:
             raise sqlite3.DatabaseError("integrity check failed after journal mode change")
 
 
+def heal(db: Path) -> bool:
+    """Broker only: undo WAL left behind by an old client. True = the journal was switched back.
+
+    SQLite needs an exclusive lock for the switch, so with another connection open it
+    raises "database is locked", nothing changes and the caller tries again later.
+    """
+    try:
+        with db.open("rb") as f:
+            header = f.read(20)
+    except FileNotFoundError:
+        return False
+    if header[18:20] != b"\x02\x02":  # file format 2/2 = WAL
+        return False
+    migrate(db)
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--all-clients-stopped", action="store_true", required=True,

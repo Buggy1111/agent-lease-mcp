@@ -1,5 +1,7 @@
 [Unit]
 Description=agent-lease broker (jediný writer SQLite, Unix socket 0600)
+# Výchozí limit (5 startů za 10 s) by službu po krátké závadě vypnul natrvalo (16. 12. 2026).
+StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=-%h/.config/agent-lease/environment
