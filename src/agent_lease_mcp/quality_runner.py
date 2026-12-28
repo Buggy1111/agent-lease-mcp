@@ -126,7 +126,7 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
     try:
         policy = tomllib.loads(raw.decode())
         if (set(policy) - {"version", "enabled", "automatic", "repositories", "policy_bases", "mounts", "tools", "timeout_seconds",
-                                 "crap_accepted_review", "sast_accepted_review"}
+                                 "crap_accepted_review", "sast_accepted_review", "repository_limits"}
                 or policy.get("version") != 1 or type(policy.get("version")) is not int
                 or policy.get("enabled") is not True):
             raise ValueError
@@ -143,13 +143,18 @@ def load_policy(db_path: Path, repository: str, *, verify_pins: bool = True) -> 
             raise ValueError
         if type(timeout) is not int or not 1 <= timeout <= 600:
             raise ValueError
+        # Dluh jednoho projektu nesmí omlouvat jiný: tabulka repozitáře má přednost před společnou hodnotou.
+        limits = policy.get("repository_limits", {})
+        own = limits.get(repository, {})
+        if set(limits) - set(repositories) or set(own) - {"crap_accepted_review", "sast_accepted_review"}:
+            raise ValueError
         # Přijatý dluh CRAP (operátor): REVIEW jen když rizikových funkcí přibude (3. 12. 2026).
-        crap_accepted = policy.get("crap_accepted_review", 0)
+        crap_accepted = own.get("crap_accepted_review", policy.get("crap_accepted_review", 0))
         if type(crap_accepted) is not int or not 0 <= crap_accepted <= 10000:
             raise ValueError
         # Přijatý dluh bezpečnostního skenu (Bandit, operátor; Michal 8. 12. 2026).
         # Absent = scan off (B6 alone decides); explicit 0 = scan on with no accepted findings.
-        sast_accepted = policy.get("sast_accepted_review")
+        sast_accepted = own.get("sast_accepted_review", policy.get("sast_accepted_review"))
         if sast_accepted is not None and (type(sast_accepted) is not int or not 0 <= sast_accepted <= 10000):
             raise ValueError
         if len(policy.get("mounts", {})) > 8 or len(policy["tools"]) > 32:

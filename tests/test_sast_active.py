@@ -184,3 +184,20 @@ def test_scan_never_upgrades_a_rejected_review(store, repo):  # noqa: F811
     run = _record(store, repo, metric_extra={**SCANNED, "sast_review": 0}, sandbox={"sast_accepted_review": 10},
                   security="fail")
     assert run["checks"]["security"]["status"] == "FAIL"
+
+
+def test_repository_limits_override_the_shared_debt(fixture):  # noqa: F811
+    """Dluh jednoho projektu nesmí omlouvat nálezy v jiném."""
+    project, room = fixture
+    path = write_policy(room, project)
+    shared = path.read_text().replace("timeout_seconds", "crap_accepted_review=45\nsast_accepted_review=68\ntimeout_seconds", 1)
+    path.write_text(shared)
+    assert load_policy(room.db_path, str(project))["sast_accepted"] == 68
+    path.write_text(shared + f'\n[repository_limits."{project}"]\ncrap_accepted_review=0\nsast_accepted_review=0\n')
+    policy = load_policy(room.db_path, str(project))
+    assert (policy["crap_accepted"], policy["sast_accepted"]) == (0, 0)
+    for bad in (f'[repository_limits."{project}"]\nsast_accepted_review=-1\n', f'[repository_limits."{project}"]\nother=1\n',
+                '[repository_limits."/not/listed"]\nsast_accepted_review=0\n'):
+        path.write_text(shared + "\n" + bad)
+        with pytest.raises(SetupRequired):
+            load_policy(room.db_path, str(project))
