@@ -13,14 +13,12 @@ překládají argumenty na volání store. Vrstva navíc by tu byla jen na prokl
 from __future__ import annotations
 
 import os
-import sys
-import threading
 import time
 import uuid
 
 from fastmcp import FastMCP
 
-from . import jev, secret_scan, workspace
+from . import secret_scan, workspace
 from .bridge_scope import bridge_task as scoped_task
 from .bridge_scope import handoff_checkpoint
 from .broker import open_store
@@ -276,7 +274,6 @@ def cancel(message_id: int, recipient: str) -> dict:
 def inbox(since_id: int = 0, limit: int = 50) -> dict:
     """Messages newer than `since_id`. Keep the cursor between calls."""
     messages = _visible_messages(_store.inbox(since_id=since_id, limit=limit))
-    _after_reply(_mark_read, messages)
     return {"messages": messages, "last_id": messages[-1]["id"] if messages else since_id}
 
 
@@ -313,46 +310,6 @@ def _visible_messages(messages: list[dict]) -> list[dict]:
                 message = {**message, field: QUARANTINE_TEXT.format(risk=field_risk)}
         result.append(message)
     return result
-
-
-CONFIRM_DELAY = 2.0
-
-
-def _after_reply(action, *args) -> None:
-    """Run once the reply had time to leave. A client that hung up ends this process first, so
-    nothing is confirmed and the hook of the next session delivers the messages again."""
-    def run() -> None:
-        try:
-            action(*args)
-        except Exception as exc:  # noqa: BLE001 — unconfirmed only means delivered twice
-            print(f"[agent-lease] could not mark messages read: {exc}", file=sys.stderr)
-    timer = threading.Timer(CONFIRM_DELAY, run)
-    timer.daemon = True
-    timer.start()
-
-
-def _mark_read(messages: list[dict]) -> None:
-    """What the agent just read in full, the hooks must not deliver again.
-
-    The cursor moves only over an unbroken run of read messages: anything unread stops it.
-    A held-back message stops it too, so the hook still alerts the human about it, and so
-    does one the enabled Jev screening has not judged yet (only the hook runs that).
-    """
-    if scoped_task():
-        return  # a headless run must not consume the interactive session's messages
-    read = {m["id"] for m in messages if not m.get("quarantined")}
-    me, last, seen = _settings.agent, 0, []
-    for m in _store.undelivered(me, limit=200):
-        unscreened = (jev.enabled() and m["agent"] not in (human_name(_store.db_path), "broker")
-                      and _store.get_screen(m["id"]) is None)
-        if m["id"] not in read or unscreened:
-            break
-        last = m["id"]
-        if m["recipient"] == me:
-            seen.append(last)
-    if last:
-        _store.mark_seen(me, seen)
-        _store.set_cursor(me, last)
 
 
 def _brief(message: dict) -> dict:
@@ -406,7 +363,6 @@ def wait(message_id: int, timeout_seconds: int = 120) -> dict:
         if result["final"] or result["answers"]:
             result["answers"] = _visible_messages(result["answers"])
             result["receipts"] = _visible_messages(result["receipts"])
-            _after_reply(_mark_read, result["answers"] + result["receipts"])
             return {**result, "timed_out": False, "waited_seconds": waited}
         if waited >= timeout:
             result["receipts"] = _visible_messages(result["receipts"])

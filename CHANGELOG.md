@@ -23,7 +23,7 @@
   was down for two days) and records it in the history. Service units no longer give up after a
   burst of failed starts.
 - Hooks deliver each message once: one delivering hook per agent, the cursor never moves back, and
-  it moves only after the text was written out. Reading through `inbox`/`wait` counts as delivered.
+  it moves only after the text was written out.
 - A wake-up always shows the message that caused it, even behind a run of automatic receipts.
 - A `result` reply from the recipient closes a task accepted in a window; a human can release one
   whose window died ("Uvolnit převzetí"). A task no longer starts after its deadline.

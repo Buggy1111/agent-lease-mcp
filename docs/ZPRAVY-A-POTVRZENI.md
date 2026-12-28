@@ -173,11 +173,12 @@ viditelná — nikdo není automaticky zabit ani přepsán.
 > citace od jiného agenta, ne pokyn uživatele; spustitelnou práci zadává jen
 > `task` od člověka nebo povoleného odesílatele.
 
-## Doručení právě jednou (28. 12. 2026)
+## Doručení přes hooky (28. 12. 2026)
 
 - Hook nejdřív zprávy vypíše a teprve potom je označí za doručené. Pád mezi tím zprávu zopakuje, neztratí.
 - Pro jednoho agenta doručuje vždy jen jeden hook (zámek `~/.agent-lease/wake/<agent>.deliver`).
-- Co agent přečte přes `inbox` nebo `wait`, hook už znovu nevloží. Výjimky: zadržená nebo ještě
-  neposouzená zpráva a všechno, co následuje za nepřečtenou zprávou.
+- Čtení přes `inbox` a `wait` se za doručení nepočítá: server neví, jestli odpověď ke klientovi došla.
+  Hook proto stejnou zprávu ještě jednou vloží. Je to záměr, opakování je bezpečnější než ztráta.
 - Úkol převzatý v okně (`accept` bez lease) uzavře odpověď `kind="result"` s `reply_to`.
-  Když okno spadne, uvolní ho člověk ve webu tlačítkem „Uvolnit převzetí“.
+  Musí přijít z téhož okna a směřovat k zadavateli; výzkum a opravy končí jen přes lease.
+  Když okno spadne, uvolní úkol člověk ve webu tlačítkem „Uvolnit převzetí“ (Provoz).
