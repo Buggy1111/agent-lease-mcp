@@ -143,6 +143,16 @@ class MessagingMixin:
                     "INSERT INTO deliveries(message_id, recipient, updated_at) VALUES(?,?,?)",
                     (message_id, recipient, now),
                 )
+            if reply_to is not None and kind_value == MessageKind.RESULT.value:
+                # Úkol převzatý v okně (bez lease) nemá kdo potvrdit; výsledek od adresáta ho uzavírá.
+                con.execute(
+                    "UPDATE deliveries SET state='succeeded', updated_at=? "
+                    "WHERE message_id=? AND recipient=? AND state='pending' "
+                    "AND EXISTS (SELECT 1 FROM messages m WHERE m.id=message_id AND m.kind='task') "
+                    "AND EXISTS (SELECT 1 FROM receipts r WHERE r.message_id=deliveries.message_id "
+                    "AND r.recipient=deliveries.recipient AND r.accepted_at IS NOT NULL AND r.by_lease=0)",
+                    (now, reply_to, agent),
+                )
         self._signal(recipient)
         return message_id
 

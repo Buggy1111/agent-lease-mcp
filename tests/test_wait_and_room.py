@@ -348,3 +348,14 @@ def test_held_back_or_background_reads_stay_for_the_hook(server, monkeypatch):
     monkeypatch.setattr(server, "scoped_task", lambda: "5")
     server.inbox()
     assert len(store.undelivered("claude-code")) == 1
+
+
+def test_reading_does_not_skip_enabled_jev_screening(server, monkeypatch):
+    store = server._store
+    mid = store.send("codex", "claude-code", "ahoj", kind="chat")
+    monkeypatch.setattr(server.jev, "enabled", lambda: True)
+    server.inbox()
+    assert len(store.undelivered("claude-code")) == 1
+    store.set_screen(mid, 0.1, None)
+    server.inbox()
+    assert store.undelivered("claude-code") == []

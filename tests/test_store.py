@@ -628,3 +628,25 @@ def test_task_does_not_start_after_its_deadline(store: Store, monkeypatch):
     store.reconcile()
     store.reconcile()
     assert store.outcome(mid, viewer="michal")["state"] == "expired"
+
+
+def test_result_closes_a_task_accepted_in_a_window(store: Store):
+    """Úkoly převzaté v okně visely jako otevřené i týdny po odevzdání (12 kusů, 28. 12. 2026)."""
+    def state(mid):
+        return store.outcome(mid, viewer="claude-code")["state"]
+
+    mid = store.send("claude-code", "codex", "review", kind="task")
+    store.send("codex", "claude-code", "bez převzetí", kind="result", reply_to=mid)
+    assert state(mid) == "pending"
+    assert store.accept(mid, "codex", "beru", owner="okno")
+    assert state(mid) == "pending"                                # „✔ taking“ není výsledek
+    store.send("codex", "claude-code", "ještě dotaz", kind="chat", reply_to=mid)
+    store.send("claude-code", "codex", "cizí výsledek", kind="result", reply_to=mid)
+    assert state(mid) == "pending"
+    store.send("codex", "claude-code", "hotovo", kind="result", reply_to=mid)
+    assert state(mid) == "succeeded"
+
+    held = store.send("claude-code", "codex", "pro most", kind="task")
+    store.lease_next("codex", start=True)
+    store.send("codex", "claude-code", "průběžně", kind="result", reply_to=held)
+    assert state(held) == "started"                               # práci mostu uzavírá jen jeho token

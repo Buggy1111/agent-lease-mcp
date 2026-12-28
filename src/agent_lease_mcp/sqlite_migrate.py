@@ -28,13 +28,13 @@ def heal(db: Path) -> bool:
     SQLite needs an exclusive lock for the switch, so with another connection open it
     raises "database is locked", nothing changes and the caller tries again later.
     """
-    try:
-        with db.open("rb") as f:
-            header = f.read(20)
-    except FileNotFoundError:
+    if not db.is_file():
         return False
-    if header[18:20] != b"\x02\x02":  # file format 2/2 = WAL
-        return False
+    # Ask SQLite, never open() the file: closing a raw descriptor would drop this
+    # process's POSIX locks on the database while another thread is writing.
+    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=rw", uri=True, timeout=5)) as con:
+        if con.execute("PRAGMA journal_mode").fetchone()[0].lower() != "wal":
+            return False
     migrate(db)
     return True
 

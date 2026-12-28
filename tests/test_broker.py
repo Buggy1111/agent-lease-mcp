@@ -577,3 +577,22 @@ def test_client_leaving_early_does_not_break_the_broker(broker, capfd):
     time.sleep(0.5)
     assert ping(sock)
     assert "Traceback" not in capfd.readouterr().err
+
+
+def test_heal_check_keeps_the_locks_of_this_process(tmp_path):
+    """Zavření přímého deskriptoru by v procesu zrušilo POSIX zámky SQLite (security review)."""
+    import subprocess
+    import sys
+
+    from agent_lease_mcp.sqlite_migrate import heal
+
+    db = tmp_path / "room.db"
+    writer = sqlite3.connect(db, isolation_level=None)
+    writer.execute("CREATE TABLE t(id)")
+    writer.execute("BEGIN IMMEDIATE")
+    assert heal(db) is False
+    other = subprocess.run([sys.executable, "-c", (
+        "import sqlite3,sys; c=sqlite3.connect(sys.argv[1], timeout=0, isolation_level=None); "
+        "c.execute('BEGIN IMMEDIATE')"), str(db)], capture_output=True, text=True, check=False)
+    assert "locked" in other.stderr
+    writer.close()

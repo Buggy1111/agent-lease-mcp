@@ -51,7 +51,7 @@ def _awaiting_lines(me: str, awaiting: list[dict]) -> list[str]:
         "    Acknowledge each with one call: `accept` (MCP) or "
         "`agent-lease accept <id> --note \"what I will do\"`. "
         "The sender then knows you are on it. Only then work; when done, "
-        "reply via `send` (reply_to = id)."
+        "reply via `send` (kind = \"result\", reply_to = id), which closes the task."
     )
     return lines
 

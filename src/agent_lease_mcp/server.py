@@ -18,7 +18,7 @@ import uuid
 
 from fastmcp import FastMCP
 
-from . import secret_scan, workspace
+from . import jev, secret_scan, workspace
 from .bridge_scope import bridge_task as scoped_task
 from .bridge_scope import handoff_checkpoint
 from .broker import open_store
@@ -316,14 +316,17 @@ def _mark_read(messages: list[dict]) -> None:
     """What the agent just read in full, the hooks must not deliver again.
 
     The cursor moves only over an unbroken run of read messages: anything unread stops it.
-    A held-back message stops it too, so the hook still alerts the human about it.
+    A held-back message stops it too, so the hook still alerts the human about it, and so
+    does one the enabled Jev screening has not judged yet (only the hook runs that).
     """
     if scoped_task():
         return  # a headless run must not consume the interactive session's messages
     read = {m["id"] for m in messages if not m.get("quarantined")}
     me, last, seen = _settings.agent, 0, []
     for m in _store.undelivered(me, limit=200):
-        if m["id"] not in read:
+        unscreened = (jev.enabled() and m["agent"] not in (human_name(_store.db_path), "broker")
+                      and _store.get_screen(m["id"]) is None)
+        if m["id"] not in read or unscreened:
             break
         last = m["id"]
         if m["recipient"] == me:
