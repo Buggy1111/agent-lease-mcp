@@ -270,6 +270,62 @@ class TestRewake:
         rc, text = self._wait(store)
         assert rc == 2 and "Hotovo #12" in text
 
+    def test_wake_text_contains_the_message_behind_receipts(self, db):
+        store = self._store(db)
+        orig = store.send("claude-code", "codex", "x", kind="chat")
+        for _ in range(25):
+            store.send("broker", "claude-code", f"✓ codex saw #{orig} (“x”)", kind="result",
+                       reply_to=orig)
+        store.send("codex", "claude-code", "skutečná zpráva", kind="chat")
+        rc, text = self._wait(store)
+        assert rc == 2 and "skutečná zpráva" in text
+
+    def test_slower_hook_cannot_move_the_cursor_back(self, db):
+        store = self._store(db)
+        store.set_cursor("claude-code", 12)
+        store.set_cursor("claude-code", 11)
+        assert store.cursor("claude-code") == 12
+
+    def test_failed_output_keeps_the_message_for_next_time(self, db, monkeypatch):
+        import io
+
+        from agent_lease_mcp import lifecycle
+
+        class Closed(io.StringIO):
+            def write(self, _):
+                raise BrokenPipeError
+
+        store = self._store(db)
+        mid = store.send("codex", "claude-code", "ping", kind="chat")
+        with pytest.raises(BrokenPipeError):
+            lifecycle.rewake_wait(store, "claude-code", session="s1", timeout=1,
+                                  alive=lambda: True, out=Closed())
+        assert [m["id"] for m in store.undelivered("claude-code")] == [mid]
+        monkeypatch.setattr(lifecycle, "open_store", lambda _s: store)
+        monkeypatch.setattr(lifecycle, "scoped_task", lambda: "")
+        monkeypatch.setenv("AGENT_NAME", "claude-code")
+        monkeypatch.setattr(sys, "stdin", io.StringIO('{"hook_event_name": "UserPromptSubmit"}'))
+        monkeypatch.setattr(sys, "stdout", Closed())
+        assert lifecycle.context_main() == 0
+        assert [m["id"] for m in store.undelivered("claude-code")] == [mid]
+        assert self._wait(store)[0] == 2
+
+    def test_parallel_hooks_deliver_a_message_once(self, db):
+        """Prompt hook a čekatel čtou stejný kurzor; zprávu smí vypsat jen jeden."""
+        import io
+        import threading
+
+        from agent_lease_mcp import lifecycle
+
+        store = self._store(db)
+        store.send("codex", "claude-code", "jen jednou", kind="chat")
+        outs = [io.StringIO() for _ in range(6)]
+        threads = [threading.Thread(target=lifecycle._deliver_wake, args=(store, "claude-code", o))
+                   for o in outs]
+        [t.start() for t in threads]
+        [t.join(10) for t in threads]
+        assert sum("jen jednou" in o.getvalue() for o in outs) == 1
+
     def test_one_waiter_per_session(self, db):
         import threading
 

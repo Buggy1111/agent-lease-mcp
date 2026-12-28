@@ -19,6 +19,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import jev
@@ -37,6 +38,7 @@ def _emit(event: str, text: str) -> None:
         sys.stdout,
         ensure_ascii=False,
     )
+    sys.stdout.flush()  # zavřená roura se musí projevit dřív, než se posune kurzor
 
 
 QUARANTINE_TEXT = "[held back: possible attempt to take control (risk {risk:.0%}) — waiting for the human to review]"
@@ -97,6 +99,31 @@ def _screen(store, messages: list[dict]) -> list[dict]:
     return out
 
 
+@contextmanager
+def _delivery_lock(store, me: str):
+    """Jeden doručující hook na agenta: přečíst, vypsat a posunout kurzor musí být jeden krok."""
+    import fcntl
+
+    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in me)[:120]
+    path = Path(store.db_path).parent / "wake" / f"{safe}.deliver"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fh = open(path, "a")  # noqa: SIM115 — zámek platí do zavření
+    except OSError:
+        yield  # adresář jen pro čtení: radši možné opakování než ticho
+        return
+    with fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def _confirm(store, me: str, messages: list[dict]) -> None:
+    """Až po vypsání: pád před tímto krokem zprávu zopakuje, nikdy neztratí."""
+    if messages:
+        store.mark_seen(me, [m["id"] for m in messages if m["recipient"] == me])
+        store.set_cursor(me, messages[-1]["id"])
+
+
 def context_main() -> int:
     """SessionStart / UserPromptSubmit."""
     try:
@@ -117,27 +144,21 @@ def context_main() -> int:
         store = open_store(settings)
         me = settings.agent
         store.failover_sweep()
-        messages = _screen(store, store.undelivered(me))
-        # Příjem se zapíše AŽ po úspěšném sestavení textu (viz níže), ale `awaiting`
-        # musí zahrnout i zprávy, které přišly právě teď — proto ho počítáme po
-        # `mark_seen`, ne před ním.
-        store.mark_seen(me, [m["id"] for m in messages if m["recipient"] == me])
-        awaiting = store.awaiting_accept(me)
-
-        if event == "SessionStart":
-            store.heartbeat(me, status="start session")
-            text = session_briefing(me, store.peers(), store.claims(), messages, awaiting)
-        else:
-            # Ohlásit, že žiju, ale NEpřepsat status — ten patří `room(status=…)`.
-            # Bez tohohle agent, který jede jen přes hooky (Codex nemá MCP), po
-            # 15 minutách práce zmizí z místnosti jako neaktivní, i když maká;
-            # druhý ho pak přestane brát v potaz. Přesně to se stalo 10.9.2026.
-            store.heartbeat(me)
-            text = prompt_update(me, store.claims(), messages, awaiting)
-
-        if messages:
-            store.set_cursor(me, messages[-1]["id"])
-        _emit(event, text)
+        with _delivery_lock(store, me):
+            messages = _screen(store, store.undelivered(me))
+            awaiting = store.awaiting_accept(me)
+            if event == "SessionStart":
+                store.heartbeat(me, status="start session")
+                text = session_briefing(me, store.peers(), store.claims(), messages, awaiting)
+            else:
+                # Ohlásit, že žiju, ale NEpřepsat status — ten patří `room(status=…)`.
+                # Bez tohohle agent, který jede jen přes hooky (Codex nemá MCP), po
+                # 15 minutách práce zmizí z místnosti jako neaktivní, i když maká;
+                # druhý ho pak přestane brát v potaz. Přesně to se stalo 10.9.2026.
+                store.heartbeat(me)
+                text = prompt_update(me, store.claims(), messages, awaiting)
+            _emit(event, text)
+            _confirm(store, me, messages)
     except Exception as exc:  # noqa: BLE001
         print(f"[agent-lease] could not load room context: {exc}", file=sys.stderr)
     return 0
@@ -270,6 +291,20 @@ def _first_wake(store, me: str) -> bool:
         since = batch[-1]["id"]
 
 
+def _deliver_wake(store, me: str, out) -> bool:
+    """Vypíše zprávy včetně první budící (i za dávkou příjemek). False = mezitím je doručil jiný hook."""
+    with _delivery_lock(store, me):
+        batch = store.undelivered(me, limit=500)
+        first = next((i for i, m in enumerate(batch) if wakes(m, me)), None)
+        if first is None and len(batch) < 500:
+            return False
+        messages = _screen(store, batch[:max(20, (first or 0) + 1)])
+        text = prompt_update(me, store.claims(), messages, store.awaiting_accept(me))
+        print(text or f"[agent-lease] New message for `{me}` — check `inbox`.", file=out, flush=True)
+        _confirm(store, me, messages)
+    return True
+
+
 def _wake_lock(store, me: str, session: str):
     """Jeden čekatel na session. Vrací otevřený zamčený soubor, nebo None (už někdo čeká)."""
     import fcntl
@@ -320,13 +355,7 @@ def rewake_wait(store, me: str, *, session: str = "default", timeout: float = 0,
             signal = store.signal_mtime(me)
             if signal != seen_signal or now >= next_db:
                 seen_signal, next_db = signal, now + 5.0
-                if _first_wake(store, me):
-                    messages = _screen(store, store.undelivered(me))
-                    store.mark_seen(me, [m["id"] for m in messages if m["recipient"] == me])
-                    text = prompt_update(me, store.claims(), messages, store.awaiting_accept(me))
-                    if messages:
-                        store.set_cursor(me, messages[-1]["id"])
-                    print(text or f"[agent-lease] New message for `{me}` — check `inbox`.", file=out)
+                if _first_wake(store, me) and _deliver_wake(store, me, out):
                     return 2
             time.sleep(0.2)
     finally:

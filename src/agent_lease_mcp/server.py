@@ -273,6 +273,7 @@ def cancel(message_id: int, recipient: str) -> dict:
 def inbox(since_id: int = 0, limit: int = 50) -> dict:
     """Messages newer than `since_id`. Keep the cursor between calls."""
     messages = _visible_messages(_store.inbox(since_id=since_id, limit=limit))
+    _mark_read(messages)
     return {"messages": messages, "last_id": messages[-1]["id"] if messages else since_id}
 
 
@@ -309,6 +310,27 @@ def _visible_messages(messages: list[dict]) -> list[dict]:
                 message = {**message, field: QUARANTINE_TEXT.format(risk=field_risk)}
         result.append(message)
     return result
+
+
+def _mark_read(messages: list[dict]) -> None:
+    """What the agent just read in full, the hooks must not deliver again.
+
+    The cursor moves only over an unbroken run of read messages: anything unread stops it.
+    A held-back message stops it too, so the hook still alerts the human about it.
+    """
+    if scoped_task():
+        return  # a headless run must not consume the interactive session's messages
+    read = {m["id"] for m in messages if not m.get("quarantined")}
+    me, last, seen = _settings.agent, 0, []
+    for m in _store.undelivered(me, limit=200):
+        if m["id"] not in read:
+            break
+        last = m["id"]
+        if m["recipient"] == me:
+            seen.append(last)
+    if last:
+        _store.mark_seen(me, seen)
+        _store.set_cursor(me, last)
 
 
 def _brief(message: dict) -> dict:
@@ -362,6 +384,7 @@ def wait(message_id: int, timeout_seconds: int = 120) -> dict:
         if result["final"] or result["answers"]:
             result["answers"] = _visible_messages(result["answers"])
             result["receipts"] = _visible_messages(result["receipts"])
+            _mark_read(result["answers"] + result["receipts"])
             return {**result, "timed_out": False, "waited_seconds": waited}
         if waited >= timeout:
             result["receipts"] = _visible_messages(result["receipts"])

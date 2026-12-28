@@ -379,7 +379,7 @@ class MessagingMixin:
         with self._connect() as con:
             con.execute(
                 "INSERT INTO cursors(agent, last_msg) VALUES(?,?) "
-                "ON CONFLICT(agent) DO UPDATE SET last_msg=excluded.last_msg",
+                "ON CONFLICT(agent) DO UPDATE SET last_msg=MAX(last_msg, excluded.last_msg)",
                 (agent, last_msg),
             )
 
