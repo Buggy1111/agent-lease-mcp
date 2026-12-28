@@ -1,6 +1,6 @@
 # Opravy po auditu a výpadku 14.–16. 12. – 28. 12. 2026 (Ada, review Nox #139)
 
-Stav: **implementováno, ověřeno, review schválené (`e481f94`, security pass). NENASAZENO.** V provozu je dál `runtime-1ad33a8`.
+Stav: **review schválené (`e481f94`, security pass), nasazeno 28. 12. jako `runtime-e481f94`.**
 
 ## Výpadek
 
@@ -25,12 +25,19 @@ přesměrovány na aktuální runtime; starý balíček na disku zůstává, nic
 - Zkouška nad kopií živé DB: WAL opraven při startu i za běhu, integrita ok, MCP 22 nástrojů, `room`/`send`/`inbox` OK.
   Návrat na `runtime-1ad33a8` nad toutéž DB funguje.
 
+## Nasazení 28. 12. v 8:20
+
+Schválil Michal („jo nasaď to a nahraj na github“). PR #23, čtyři povinné kontroly na GitHubu zelené, main `3fa237b`.
+`current` přepnut z `runtime-1ad33a8` na `runtime-e481f94`, jednotky nahrazené verzí z `deploy/systemd`, drop-iny beze změny.
+Všech pět služeb active, 0 restartů, web 200. Kontrola po nasazení (Nox, #4688, jen čtení): PASS 5/5 –
+spuštěné soubory, 87/87 souborů balíčku shodných, DB `delete` a integrita ok, limit startů, journal bez opakované chyby.
+Zrušeno deset starých převzatých úkolů odeslaných Adou (1647, 1670, 2441, 2781, 2788, 3051, 4359, 4370, 4422, 4461).
+
+Návrat: záloha jednotek, politik, DB a předchozího `current` je v
+`~/.local/share/agent-lease/deploy-backup-20261228-0820-ada-e481f94/`; `runtime-1ad33a8` zůstává.
+Zastavit pět služeb, vrátit jednotky a `current`, `daemon-reload`, spustit broker a pak ostatní.
+
 ## Neověřeno
 
-Přeskočené testy vyžadují izolované prostředí B7 nebo prohlížeč. CI na GitHubu pro tuto větev neběželo.
-Skutečné odeslání do Telegramu a restart Windows se nezkoušely.
-
-## Nasazení (čeká na Michala)
-
-Zálohovat jednotky a `current`, ověřit klid, zastavit pět služeb, zkopírovat čtyři jednotky z `deploy/systemd`,
-`daemon-reload`, přepnout `current`, spustit broker a pak ostatní. Návrat: totéž se zálohou.
+Přeskočené testy vyžadují izolované prostředí B7 nebo prohlížeč. Restart Windows a dlouhodobá stabilita se nezkoušely.
+Skutečné odeslání do Telegramu Michal odložil.
