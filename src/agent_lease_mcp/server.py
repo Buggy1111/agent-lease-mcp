@@ -117,6 +117,7 @@ def send(
         _settings.agent, to, text, kind=MessageKind(kind),
         dedupe_key=dedupe_key, reply_to=reply_to, paths=paths, priority=priority,
         fix_repo=repo, fix_base=fix_base, fix_allowed=fix_allowed,
+        owner=_SESSION,
     )
     _store.heartbeat(_settings.agent, cwd=os.getcwd())
     return {"id": msg_id, "to": to, "kind": kind}

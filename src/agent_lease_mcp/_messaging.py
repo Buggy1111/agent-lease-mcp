@@ -67,6 +67,7 @@ class MessagingMixin:
         fix_repo: str = "",
         fix_base: str = "",
         fix_allowed: list[str] | None = None,
+        owner: str | None = None,
     ) -> int:
         """Atomicky uloží adresovanou zprávu a její doručení.
 
@@ -143,15 +144,18 @@ class MessagingMixin:
                     "INSERT INTO deliveries(message_id, recipient, updated_at) VALUES(?,?,?)",
                     (message_id, recipient, now),
                 )
-            if reply_to is not None and kind_value == MessageKind.RESULT.value:
-                # Úkol převzatý v okně (bez lease) nemá kdo potvrdit; výsledek od adresáta ho uzavírá.
+            if reply_to is not None and owner and kind_value == MessageKind.RESULT.value:
+                # Úkol převzatý v okně (bez lease) nemá kdo potvrdit; uzavře ho výsledek z téhož okna.
+                # Výzkum a oprava se zápisem končí jen přes svůj lease token.
                 con.execute(
                     "UPDATE deliveries SET state='succeeded', updated_at=? "
                     "WHERE message_id=? AND recipient=? AND state='pending' "
                     "AND EXISTS (SELECT 1 FROM messages m WHERE m.id=message_id AND m.kind='task') "
                     "AND EXISTS (SELECT 1 FROM receipts r WHERE r.message_id=deliveries.message_id "
-                    "AND r.recipient=deliveries.recipient AND r.accepted_at IS NOT NULL AND r.by_lease=0)",
-                    (now, reply_to, agent),
+                    "AND r.recipient=deliveries.recipient AND r.accepted_at IS NOT NULL AND r.by_lease=0 AND r.owner=?) "
+                    "AND NOT EXISTS (SELECT 1 FROM research_msgs x WHERE x.message_id=deliveries.message_id) "
+                    "AND NOT EXISTS (SELECT 1 FROM fix_tasks f WHERE f.message_id=deliveries.message_id)",
+                    (now, reply_to, agent, owner),
                 )
         self._signal(recipient)
         return message_id

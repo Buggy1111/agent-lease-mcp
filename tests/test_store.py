@@ -643,8 +643,18 @@ def test_result_closes_a_task_accepted_in_a_window(store: Store):
     store.send("codex", "claude-code", "ještě dotaz", kind="chat", reply_to=mid)
     store.send("claude-code", "codex", "cizí výsledek", kind="result", reply_to=mid)
     assert state(mid) == "pending"
-    store.send("codex", "claude-code", "hotovo", kind="result", reply_to=mid)
+    store.send("codex", "claude-code", "jiné okno", kind="result", reply_to=mid, owner="cizí")
+    store.send("codex", "claude-code", "bez okna", kind="result", reply_to=mid)
+    assert state(mid) == "pending"
+    store.send("codex", "claude-code", "hotovo", kind="result", reply_to=mid, owner="okno")
     assert state(mid) == "succeeded"
+
+    study = store.send("claude-code", "codex", "výzkum", kind="task")
+    assert store.accept(study, "codex", "beru", owner="okno")
+    with store._connect() as con:
+        con.execute("INSERT INTO research_msgs(message_id, research_id, role) VALUES(?,1,'probe')", (study,))
+    store.send("codex", "claude-code", "hotovo", kind="result", reply_to=study, owner="okno")
+    assert state(study) == "pending"                              # výzkum končí jen přes lease
 
     held = store.send("claude-code", "codex", "pro most", kind="task")
     store.lease_next("codex", start=True)

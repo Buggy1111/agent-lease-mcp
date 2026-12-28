@@ -20,6 +20,7 @@ import sqlite3
 import sys
 import time
 
+from .bridge_scope import bridge_task
 from .briefing import session_briefing
 from .broker import open_store
 from .config import UNTRUSTED_PREFIXES, Settings
@@ -28,6 +29,11 @@ from .store import Store
 
 # Příkazy, které nic nezapisují pod jménem volajícího — smí i bez AGENT_NAME.
 READ_ONLY_CMDS = frozenset({"owner", "history", "limits", "overdue", "jobs"})
+
+
+def _cli_owner() -> str:
+    """Identita okna pro převzetí úkolu a jeho uzavření výsledkem."""
+    return os.environ.get("AGENT_LEASE_SESSION") or f"cli-{os.getppid()}"
 
 
 def parse_until(text: str) -> float:
@@ -513,6 +519,7 @@ def main(argv: list[str] | None = None) -> int:
             me, args.recipient, args.text, kind=args.kind,
             dedupe_key=args.dedupe_key, reply_to=args.reply_to,
             paths=args.paths, priority=args.priority,
+            owner=None if bridge_task() else _cli_owner(),
         )
         store.heartbeat(me, cwd=os.getcwd())
         print(f"Stored #{message_id} for {args.recipient} ({args.kind}). "
@@ -575,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.cmd == "accept":
         if not store.accept(args.message_id, me, args.note, lease_token=args.token,
-                            owner=os.environ.get("AGENT_LEASE_SESSION") or f"cli-{os.getppid()}"):  # jen za sebe
+                            owner=_cli_owner()):  # jen za sebe
             print("Not acknowledged: no such message, not addressed to you, or a worker "
                   "(bridge) already holds this task — do not run it.", file=sys.stderr)
             return 1
