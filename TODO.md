@@ -1,6 +1,10 @@
 # Agent Lease MCP – TODO
 
-**Aktuální přehled: 9. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
+**Aktuální přehled: 28. 12. 2026.** Podrobnosti původního zadání a historie zůstávají níže.
+28. 12.: audit Noxe a oprava výpadku 14.–16. 12., review #139 schválené, **nenasazeno**, připraven `runtime-e481f94`
+([záznam](docs/test-results/2026-12-28-audit-fixes.md)). V provozu je `runtime-1ad33a8`.
+Zbývá: nasazení (Michal), poté v politice nastavit Politice vlastní limity CRAP/Bandit 0/0.
+Žádost o review se posílá jako zpráva, a tu most nespouští; dokud Nox nemá otevřené okno, je potřeba poslat i úkol.
 Reviews #97–#105 schválená (Ada), nasazená 8. 12. jako `runtime-f8489e5` ([záznam](docs/test-results/2026-12-08-deploy-f8489e5.md)).
 9. 12.: automatický bezpečnostní sken Bandit v B7 (review #107, schválil Nox) nasazen jako `runtime-4c0e7e7` a zapnut
 v politice s přijatým dluhem 68 ([záznam](docs/test-results/2026-12-09-deploy-4c0e7e7-sast.md), [návod](docs/QUALITY_GATE_SECURITY_SCAN.md)).
